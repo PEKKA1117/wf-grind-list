@@ -7,7 +7,8 @@
     "build": "./build.sh",
     "data": "node scripts/gen-data.mjs",
     "test": "node --test test/*.test.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "prices": "node scripts/gen-prices.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

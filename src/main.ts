@@ -1,5 +1,5 @@
 // 進入點：畫面渲染與事件。所有文字一律用 textContent，不拼 HTML
-import { DATA, type Cat, type Item } from "./data.ts";
+import { DATA, PRICES, type Cat, type Item } from "./data.ts";
 import { itemXp, nodeState, stepGap, toggleNode } from "./calc.ts";
 import { readImport } from "./import.ts";
 import { setTheme, showTheme, type Theme } from "./theme.ts";
@@ -178,10 +178,17 @@ function rowEl(r: Row): HTMLElement {
       !!r.relics && h("div", { class: "pop" })),
     r.rank ? h("div", { class: "prog" }, step(-1, "−", r.rank[0] <= 0), meter(r.rank[0], r.rank[1]), h("span", { class: "num" }, `${r.rank[0]}/${r.rank[1]}`), step(1, "+", r.rank[0] >= r.rank[1])) : null,
     h("span", { class: "num right" }, r.right),
+    r.wfm ? priceTag(r.wfm) : null,
     r.wfm ? h("a", { href: market(r.wfm), target: "_blank", rel: "noopener noreferrer", "aria-label": `${r.zh} 的 warframe.market 頁面` }, "市場") : null,
     r.wiki ? h("a", { href: `https://wiki.warframe.com/w/${encodeURIComponent(r.wiki.replaceAll(" ", "_"))}#Acquisition`, target: "_blank", rel: "noopener noreferrer", "aria-label": `${r.zh} 的取得方式（wiki）` }, "取得") : null,
     h("button", { type: "button", class: "link", "data-skip": r.key, "aria-label": `略過 ${r.zh}` }, "略過"));
 }
+// 價格：近 7 天沒有成交的不顯示
+const priceOf = (slug: string): number | undefined => (Object.hasOwn(PRICES.p, slug) ? PRICES.p[slug] : undefined);
+const priceTag = (slug: string): Child => {
+  const v = priceOf(slug);
+  return v !== undefined && h("span", { class: "num price", title: `warframe.market 近 ${PRICES.days} 天成交中位數（${PRICES.date}）` }, `${fmt(v)}p`);
+};
 const market = (slug: string): string => `https://warframe.market/zh-hant/items/${encodeURIComponent(slug)}`;
 // 遺物彈出框：清單重畫很頻繁，內容等第一次指到才建
 const RARITY = ["普通", "罕見", "稀有"];
@@ -190,7 +197,7 @@ function fillPop(host: HTMLElement): HTMLElement {
   if (pop.childElementCount) return pop;
   const i = ITEM.get(host.dataset.rel!)!;
   const link = (slug: string | undefined, label: string, text: string): Child =>
-    slug ? h("a", { href: market(slug), target: "_blank", rel: "noopener noreferrer", "aria-label": label }, text) : null;
+    slug ? h("span", { class: "mk" }, priceTag(slug), h("a", { href: market(slug), target: "_blank", rel: "noopener noreferrer", "aria-label": label }, text)) : null;
   pop.append(
     h("div", { class: "pop-head" }, h("b", {}, `${i.zh} 遺物來源`), link(i.wfm, `${i.zh} 套裝的 warframe.market 頁面`, "市場（套裝）")),
     ...i.parts!.map(p => h("div", { class: "part" },
@@ -270,7 +277,7 @@ function render(): void {
   const host = openRel ? $("list").querySelector<HTMLElement>(`[data-rel="${CSS.escape(openRel)}"]`) : null;
   if (host) showPop(host, wasPinned);
   if (sel) $("list").querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
-  $("foot").textContent = `資料 ${DATA.date}：DE Public Export、Warframe wiki 與 warframe.market 商品清單。非官方工具，與 Digital Extremes 無關。`;
+  $("foot").textContent = `資料 ${DATA.date}：DE Public Export、Warframe wiki 與 warframe.market 商品清單。價格 ${PRICES.date}：warframe.market 近 ${PRICES.days} 天成交中位數，每週更新。非官方工具，與 Digital Extremes 無關。`;
 }
 
 // ---------- 事件 ----------

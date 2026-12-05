@@ -1,5 +1,6 @@
 // 公開資料的型別；內容由 scripts/gen-data.mjs 產生
 import raw from "./data.json" with { type: "json" };
+import prices from "./prices.json" with { type: "json" };
 
 export interface Named { id: string; en: string; zh: string }
 export type Cat = "frame" | "primary" | "secondary" | "melee" | "companion" | "robotic" | "archwing" | "archgun" | "archmelee"
@@ -14,3 +15,6 @@ export interface Skill extends Named { group: string; max: number }
 interface Data { date: string; items: Item[]; relics: Relic[]; nodes: Node[]; synd: Synd[]; skills: Skill[]; helminth: Named[] }
 
 export const DATA = raw as unknown as Data;
+
+// warframe.market 近 days 天成交量加權中位數（白金），key 是 slug；由 scripts/gen-prices.mjs 每週更新
+export const PRICES = prices as unknown as { date: string; days: number; p: Record<string, number> };

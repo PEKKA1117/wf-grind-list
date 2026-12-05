@@ -1,0 +1,35 @@
+# 每週更新 warframe.market 價格並重新部署；只動 src/prices.json 與 docs/index.html，其他資料仍手動更新
+name: Weekly prices
+on:
+  schedule:
+    - cron: "23 3 * * 1"   # 每週一 03:23 UTC（台灣 11:23）
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: prices
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/gen-prices.mjs
+      - run: ./build.sh
+      - name: Commit and deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- src/prices.json docs/index.html; then echo "價格沒變"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/prices.json docs/index.html
+          git commit -m "Update prices ($(date -u +%F))"
+          git push
+          # GITHUB_TOKEN 推的 commit 不一定觸發 Pages，明確要求重建
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "Pages 重建請求失敗，等下一次 push"
