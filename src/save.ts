@@ -6,10 +6,10 @@ export interface Marks {
   ranks: Record<string, number>;   // 集團段位、內蘊等級
   fed: string[];                   // 已餵給 Helminth
   skip: string[];                  // 不打算刷，不算進總數；key 前面帶分類
-  parts: string[];                 // 已經有的 Prime 部件／藍圖（uniqueName）；舊匯出檔沒有這欄
+  parts: Record<string, number>;   // 已經有幾份 Prime 部件／藍圖（uniqueName）；舊匯出檔沒有這欄或是陣列（每個算 1 份）
 }
 export interface Known {
-  done: ReadonlySet<string>; levels: ReadonlyMap<string, number>; nodes: ReadonlySet<string>; ranks: ReadonlyMap<string, number>; fed: ReadonlySet<string>; skip: ReadonlySet<string>; parts: ReadonlySet<string>;
+  done: ReadonlySet<string>; levels: ReadonlyMap<string, number>; nodes: ReadonlySet<string>; ranks: ReadonlyMap<string, number>; fed: ReadonlySet<string>; skip: ReadonlySet<string>; parts: ReadonlyMap<string, number>;
 }
 export class SaveError extends Error {}
 export const FORMAT = "wf-grind-list";
@@ -17,7 +17,7 @@ const VERSION = 1;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-export const emptyMarks = (): Marks => ({ done: [], levels: Object.create(null), nodes: Object.create(null), ranks: Object.create(null), fed: [], skip: [], parts: [] });
+export const emptyMarks = (): Marks => ({ done: [], levels: Object.create(null), nodes: Object.create(null), ranks: Object.create(null), fed: [], skip: [], parts: Object.create(null) });
 
 export function cleanMarks(v: unknown, known: Known): { marks: Marks; dropped: number } {
   const out = emptyMarks(), o = isObj(v) ? v : {};
@@ -27,7 +27,13 @@ export function cleanMarks(v: unknown, known: Known): { marks: Marks; dropped: n
     dropped += uniq.length - keep.length;
     return keep;
   };
-  out.done = pick(o.done, known.done); out.fed = pick(o.fed, known.fed); out.skip = pick(o.skip, known.skip); out.parts = pick(o.parts, known.parts);
+  out.done = pick(o.done, known.done); out.fed = pick(o.fed, known.fed); out.skip = pick(o.skip, known.skip);
+  // 部件份數夾在 1 到製作所需之間
+  const parts: [unknown, unknown][] = Array.isArray(o.parts) ? [...new Set(o.parts)].map(k => [k, 1]) : Object.entries(isObj(o.parts) ? o.parts : {});
+  for (const [k, x] of parts) {
+    const need = typeof k === "string" ? known.parts.get(k) : undefined;
+    if (need !== undefined && typeof x === "number" && Number.isInteger(x) && x > 0) out.parts[k as string] = Math.min(x, need); else dropped++;
+  }
   // 已滿的不留等級；等級要在 1 到上限之間
   for (const [k, x] of Object.entries(isObj(o.levels) ? o.levels : {})) {
     const max = known.levels.get(k);
@@ -50,7 +56,7 @@ export function parseExport(text: string, known: Known): { marks: Marks; dropped
   if (!Number.isInteger(j.version) || (j.version as number) < 1) throw new SaveError("匯出檔的版本欄位不對，檔案可能壞了。");
   if ((j.version as number) > VERSION) throw new SaveError("這個檔案是較新版的頁面匯出的，請先更新頁面。");
   const m = j.marks;
-  if (!isObj(m) || !Array.isArray(m.done) || (m.levels !== undefined && !isObj(m.levels)) || !isObj(m.nodes) || !isObj(m.ranks) || !Array.isArray(m.fed) || !Array.isArray(m.skip) || (m.parts !== undefined && !Array.isArray(m.parts)))
+  if (!isObj(m) || !Array.isArray(m.done) || (m.levels !== undefined && !isObj(m.levels)) || !isObj(m.nodes) || !isObj(m.ranks) || !Array.isArray(m.fed) || !Array.isArray(m.skip) || (m.parts !== undefined && !Array.isArray(m.parts) && !isObj(m.parts)))
     throw new SaveError("匯出檔缺少欄位，檔案可能壞了。");
   return cleanMarks(m, known);
 }

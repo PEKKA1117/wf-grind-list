@@ -72,8 +72,11 @@ items.push({ id: "plexus", cat: "plexus", en: "Plexus", zh: "銳捷號配設", m
 const ITEM = new Map(items.map(i => [i.id, i]));
 const [relicsEx, resources, recipes] = await Promise.all([load("RelicArcane"), load("Resources"), enIdx("Recipes")]);
 const recipe = new Map(recipes.map(r => [r.uniqueName, r]));
-const usedIn = new Map();
-for (const r of recipes) if (ITEM.has(r.resultType)) for (const g of r.ingredients ?? []) usedIn.set(g.ItemType, [...(usedIn.get(g.ItemType) ?? []), r.resultType]);
+const usedIn = new Map(), needOf = new Map();   // 雙持武器等的部件要兩份
+for (const r of recipes) if (ITEM.has(r.resultType)) for (const g of r.ingredients ?? []) {
+  usedIn.set(g.ItemType, [...(usedIn.get(g.ItemType) ?? []), r.resultType]);
+  needOf.set(`${r.resultType}|${g.ItemType}`, g.ItemCount ?? 1);
+}
 const resEn = new Map(resources.e.map(x => [x.uniqueName, x.name]));
 // warframe.market 的 gameRef 就是 uniqueName，有對應才算可交易；Node 預設的 User-Agent 會被 Cloudflare 擋
 const wfm = new Map((JSON.parse(await fetchText("https://api.warframe.market/v2/items", { "User-Agent": "wf-grind-list-data/1" })).data ?? []).map(x => [x.gameRef, x.slug]));
@@ -97,6 +100,7 @@ for (const r of relicsEx.e) {
       const p = m.get(path) ?? m.set(path, { id: path,
         en: isBp ? "Blueprint" : shortName(clean(resEn.get(comp) ?? comp.split("/").pop()), it.en),
         zh: isBp ? "藍圖" : shortName(clean(resources.zh.get(comp)?.name ?? resEn.get(comp) ?? comp.split("/").pop()), it.zh),
+        ...(!isBp && (needOf.get(`${id}|${comp}`) ?? 1) > 1 ? { need: needOf.get(`${id}|${comp}`) } : {}),
         ...(wfm.has(path) ? { wfm: wfm.get(path) } : {}), drops: [] }).get(path);
       const ix = relicIdx.get(en);
       if (!p.drops.some(d => d[0] === ix)) p.drops.push([ix, RARITY[w.rarity] ?? 0]);

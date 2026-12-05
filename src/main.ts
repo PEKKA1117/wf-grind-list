@@ -37,7 +37,7 @@ const KNOWN: Known = {
   nodes: new Set(DATA.nodes.map(x => x.id)),
   ranks: new Map([...DATA.synd, ...DATA.skills].map(x => [x.id, x.max])),
   fed: new Set(DATA.helminth.map(x => x.id)),
-  parts: new Set(DATA.items.flatMap(i => i.parts?.map(p => p.id) ?? [])),
+  parts: new Map(DATA.items.flatMap(i => i.parts?.map(p => [p.id, p.need ?? 1] as const) ?? [])),
   skip: new Set([...DATA.items.map(x => `gear:${x.id}`), ...DATA.nodes.map(x => `nodes:${x.id}`), ...DATA.synd.map(x => `synd:${x.id}`),
     ...DATA.skills.map(x => `skills:${x.id}`), ...DATA.helminth.map(x => `helminth:${x.id}`)]),
 };
@@ -113,10 +113,10 @@ function tally(tab: Tab): { left: number; total: number } {
 function row(tab: Tab, id: string): Row {
   const done = isDone(tab, id), key = `${tab}:${id}`;
   if (tab === "gear") {
-    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40, got = i.parts?.filter(p => marks.parts.includes(p.id)).length ?? 0;
+    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40, need = i.parts?.reduce((a, p) => a + (p.need ?? 1), 0) ?? 0, got = i.parts?.reduce((a, p) => a + (marks.parts[p.id] ?? 0), 0) ?? 0;
     return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh),
       meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`),
-        !done && got > 0 && h("span", { class: "tag on" }, got === i.parts!.length ? "部件齊了" : `部件 ${got}/${i.parts!.length}`)],
+        !done && got > 0 && h("span", { class: "tag on" }, got === need ? "部件齊了" : `部件 ${got}/${need}`)],
       rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en, wfm: i.wfm, relics: !!i.parts };
   }
   if (tab === "nodes") {
@@ -189,12 +189,21 @@ function fillPop(host: HTMLElement): HTMLElement {
   pop.append(
     h("div", { class: "pop-head" }, h("b", {}, `${i.zh} 遺物來源`), link(i.wfm, `${i.zh} 套裝的 warframe.market 頁面`, "市場（套裝）")),
     ...i.parts!.map(p => h("div", { class: "part" },
-      h("div", { class: "part-name" }, h("label", { class: "check" }, box("part", p.id, marks.parts.includes(p.id), `已有 ${i.zh} ${p.zh}`), h("b", {}, p.zh)),
+      h("div", { class: "part-name" }, h("span", { class: "check" }, ...partBoxes(i.zh, p), h("b", {}, p.zh), (p.need ?? 1) > 1 && h("span", { class: "need" }, `×${p.need}`)),
         p.en !== p.zh && h("span", { class: "en" }, p.en), link(p.wfm, `${i.zh} ${p.zh} 的 warframe.market 頁面`, "市場")),
       ...[2, 1, 0].map(r => p.drops.filter(d => d[1] === r)).map((ds, k) => ds.length > 0 && h("p", { class: `drops r${2 - k}` },
         h("span", { class: "rar" }, RARITY[2 - k]), ...ds.map(([ix]) => h("span", { class: "relic", title: DATA.relics[ix].en }, DATA.relics[ix].zh)))))),
     h("p", { class: "small muted" }, "含已入庫的遺物。"));
   return pop;
+}
+// 要兩份的部件給兩個勾選框，勾一個 +1、取消一個 −1；前 have 個顯示為已勾
+function partBoxes(item: string, p: { id: string; zh: string; need?: number }): HTMLElement[] {
+  const n = p.need ?? 1, have = marks.parts[p.id] ?? 0;
+  return Array.from({ length: n }, (_, k) => {
+    const b = box("part", p.id, have > k, n > 1 ? `已有 ${item} ${p.zh} 第 ${k + 1} 份` : `已有 ${item} ${p.zh}`);
+    b.dataset.n = String(k + 1);
+    return b;
+  });
 }
 const closePops = (except?: Element): void => {
   for (const e of $("list").querySelectorAll(".has-rel.open")) if (e !== except) { e.classList.remove("open"); e.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "false"); }
@@ -210,7 +219,7 @@ function render(): void {
   // 勾部件會重畫，原本開著的彈出框要再打開
   const openRel = reopen ?? $("list").querySelector<HTMLElement>(".has-rel.open")?.dataset.rel;
   reopen = undefined;
-  const sel = f && $("list").contains(f) ? ["act", "id", "node", "which", "step", "gap", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
+  const sel = f && $("list").contains(f) ? ["act", "id", "n", "node", "which", "step", "gap", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
   $("tabs").replaceChildren(...TABS.map(([id, label]) => {
     const t = tally(id);
     return h("button", { type: "button", "data-tab": id, "aria-pressed": String(ui.tab === id) }, h("span", {}, label), h("b", { class: "num" }, fmt(t.left)), h("small", { class: "num" }, `共 ${fmt(t.total)}`));
@@ -298,7 +307,8 @@ $("list").addEventListener("change", e => {
   if (!id) return;
   if (act === "done") edit(() => { marks.done = toggle(marks.done, id); delete marks.levels[id]; });
   if (act === "fed") edit(() => { marks.fed = toggle(marks.fed, id); });
-  if (act === "part") { reopen = (e.target as HTMLElement).closest<HTMLElement>(".has-rel")?.dataset.rel; edit(() => { marks.parts = toggle(marks.parts, id); }); }
+  if (act === "part") { reopen = (e.target as HTMLElement).closest<HTMLElement>(".has-rel")?.dataset.rel; const v = (marks.parts[id] ?? 0) + ((e.target as HTMLInputElement).checked ? 1 : -1);
+    edit(() => { if (v > 0) marks.parts[id] = v; else delete marks.parts[id]; }); }
 });
 $("q").addEventListener("input", e => { q = (e.target as HTMLInputElement).value.trim().toLowerCase(); render(); });
 for (const [id, k] of [["only-left", "onlyLeft"], ["steel", "steel"], ["xp-only", "xpOnly"]] as const)
