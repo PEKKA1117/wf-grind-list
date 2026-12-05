@@ -8,8 +8,8 @@ import type { Item } from "../src/data.ts";
 const item = (id: string, max = 30, pts = 100, founder = false): Item => ({ id, en: id, zh: id, cat: "primary", max, pts, mr: 0, ...(founder ? { founder } : {}) });
 const items = [item("/W"), item("/K", 40), item("/F", 30, 200), item("/P", 30, 100, true), item("plexus", 30, 200)];
 const known: Known = { done: new Set(items.map(i => i.id)), levels: new Map(items.map(i => [i.id, i.max])), nodes: new Set(["N", "M", "O"]), ranks: new Map([["Hex", 5], ["RedVeil", 5], ["railjack-Piloting", 10]]), fed: new Set(["/H"]),
-  skip: new Set(["gear:/W", "gear:/P", "nodes:N", "synd:RedVeil", "skills:railjack-Piloting", "helminth:/H"]) };
-const cur = (): Marks => ({ ...emptyMarks(), done: ["/F"], fed: ["/H"], skip: ["gear:/P", "nodes:N"] });
+  skip: new Set(["gear:/W", "gear:/P", "nodes:N", "synd:RedVeil", "skills:railjack-Piloting", "helminth:/H"]), parts: new Set(["/Part"]) };
+const cur = (): Marks => ({ ...emptyMarks(), done: ["/F"], fed: ["/H"], skip: ["gear:/P", "nodes:N"], parts: ["/Part"] });
 const plain = (x: unknown) => JSON.parse(JSON.stringify(x));
 const run = (o: unknown, c = cur()) => readImport(typeof o === "string" ? o : JSON.stringify(o), known, items, c);
 const profile = { Results: [{ AccountId: { $oid: "SECRETID" }, DisplayName: "SECRETNAME", GuildName: "SECRETGUILD", PlayerLevel: 9,
@@ -20,7 +20,7 @@ const profile = { Results: [{ AccountId: { $oid: "SECRETID" }, DisplayName: "SEC
 test("DE profile：換算成勾選，Helminth 與略過不動", () => {
   const r = run(profile);
   assert.equal(r.kind, "profile");
-  assert.deepEqual(plain(r.marks), { done: ["/W", "plexus"], levels: { "/K": 32, "/F": 29 }, nodes: { N: 1, M: 2 }, ranks: { Hex: 4, "railjack-Piloting": 7 }, fed: ["/H"], skip: ["gear:/P", "nodes:N"] });
+  assert.deepEqual(plain(r.marks), { done: ["/W", "plexus"], levels: { "/K": 32, "/F": 29 }, nodes: { N: 1, M: 2 }, ranks: { Hex: 4, "railjack-Piloting": 7 }, fed: ["/H"], skip: ["gear:/P", "nodes:N"], parts: ["/Part"] });
   assert.doesNotMatch(JSON.stringify(r), /SECRET/);
 });
 test("DE profile：40 級裝備 450k 是 30/40，800k 才滿", () => {
@@ -41,7 +41,7 @@ test("進度檔：進度、Helminth、略過都帶過來", () => {
   const r = run(pf(), emptyMarks());
   assert.equal(r.kind, "progress");
   assert.deepEqual(plain({ ...r.marks, skip: [...r.marks.skip].sort() }), { done: ["/W"], levels: { "/K": 4 }, nodes: { N: 1, M: 2 }, ranks: { Hex: 3, "railjack-Piloting": 2 }, fed: ["/H"],
-    skip: ["gear:/P", "gear:/W", "helminth:/H", "nodes:N", "skills:railjack-Piloting", "synd:RedVeil"] });
+    skip: ["gear:/P", "gear:/W", "helminth:/H", "nodes:N", "skills:railjack-Piloting", "synd:RedVeil"], parts: [] });
   assert.equal(r.dropped, 2);
 });
 test("進度檔沒有進度時，保留目前的進度", () => {
@@ -67,4 +67,8 @@ test("inventory、錯誤頁與壞檔拒絕並說明", () => {
 test("對照表指向存在的集團與內蘊，且全部涵蓋", async () => {
   const D = JSON.parse(await readFile(new URL("../src/data.json", import.meta.url), "utf8")), ids = (k: string) => D[k].map((x: { id: string }) => x.id).sort();
   assert.deepEqual(Object.values(SYND_TAGS).sort(), ids("synd")); assert.deepEqual(Object.values(SKILL_TAGS).sort(), ids("skills"));
+});
+test("匯入 profile 保留已勾的部件", () => {
+  const cur = { ...emptyMarks(), parts: ["/Part"] };
+  assert.deepEqual(readImport(JSON.stringify({ Results: [{ LoadOutInventory: { XPInfo: [] } }] }), known, items, cur).marks.parts, ["/Part"]);
 });

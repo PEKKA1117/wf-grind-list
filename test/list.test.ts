@@ -5,8 +5,8 @@ import { itemXp, nodeState, stepGap, toggleNode } from "../src/calc.ts";
 import { cleanMarks, emptyMarks, makeExport, parseExport, SaveError, type Known, type Marks } from "../src/save.ts";
 
 const D = JSON.parse(await readFile(new URL("../src/data.json", import.meta.url), "utf8"));
-const known: Known = { done: new Set(["/W"]), levels: new Map([["/W", 30], ["/K", 40]]), nodes: new Set(["N", "M"]), ranks: new Map([["Hex", 5]]), fed: new Set(["/F"]), skip: new Set(["gear:/W"]) };
-const marks = (): Marks => ({ done: ["/W"], levels: { "/K": 32 }, nodes: { N: 1, M: 2 }, ranks: { Hex: 3 }, fed: ["/F"], skip: ["gear:/W"] });
+const known: Known = { done: new Set(["/W"]), levels: new Map([["/W", 30], ["/K", 40]]), nodes: new Set(["N", "M"]), ranks: new Map([["Hex", 5]]), fed: new Set(["/F"]), skip: new Set(["gear:/W"]), parts: new Set(["/P"]) };
+const marks = (): Marks => ({ done: ["/W"], levels: { "/K": 32 }, nodes: { N: 1, M: 2 }, ranks: { Hex: 3 }, fed: ["/F"], skip: ["gear:/W"], parts: ["/P"] });
 const plain = (x: unknown) => JSON.parse(JSON.stringify(x));
 
 test("匯出再匯入完全一致", () => {
@@ -25,7 +25,7 @@ test("版本與結構檢查", () => {
 });
 test("不認得或型別不對的丟掉並計數，等級夾在上限內，多餘欄位不留", () => {
   const r = cleanMarks({ done: ["/W", "/W", "/X", 3], nodes: { N: 3, M: 2, __proto__x: 1 }, ranks: { Hex: 99, Nope: 1 }, fed: ["<img>"], skip: ["a"], who: "SECRET" }, known);
-  assert.deepEqual(plain(r.marks), { done: ["/W"], levels: {}, nodes: { M: 2 }, ranks: { Hex: 5 }, fed: [], skip: [] });
+  assert.deepEqual(plain(r.marks), { done: ["/W"], levels: {}, nodes: { M: 2 }, ranks: { Hex: 5 }, fed: [], skip: [], parts: [] });
   assert.equal(r.dropped, 7); assert.doesNotMatch(JSON.stringify(r), /SECRET/);
   assert.deepEqual(plain(cleanMarks({ ranks: { Hex: -1 } }, known).marks.ranks), {});
   assert.deepEqual(plain(cleanMarks(JSON.parse('{"nodes":{"__proto__":1}}'), known).marks), plain(emptyMarks()));
@@ -61,4 +61,11 @@ test("40 級裝備：+／− 跳到下一階（0、30、32…40），奇數等�
   assert.equal(stepGap(33, 1), 34); assert.equal(stepGap(12, 1), 30);
   assert.equal(stepGap(40, -1), 38); assert.equal(stepGap(32, -1), 30); assert.equal(stepGap(30, -1), 0); assert.equal(stepGap(0, -1), 0);
   assert.equal(stepGap(33, -1), 32); assert.equal(stepGap(12, -1), 0);
+});
+test("部件：只收認得的；舊版匯出檔沒有 parts 也能讀", () => {
+  const r = cleanMarks({ parts: ["/P", "/P", "/Nope", 1] }, known);
+  assert.deepEqual(r.marks.parts, ["/P"]); assert.equal(r.dropped, 2);
+  const { parts: _, ...old } = marks();
+  assert.deepEqual(parseExport(JSON.stringify({ ...makeExport(marks(), 1), marks: old }), known).marks.parts, []);
+  assert.throws(() => parseExport(JSON.stringify({ ...makeExport(marks(), 1), marks: { ...old, parts: {} } }), known), SaveError);
 });

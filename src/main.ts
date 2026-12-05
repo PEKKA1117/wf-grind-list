@@ -22,7 +22,7 @@ const CATS: [Cat, string][] = [["frame", "戰甲"], ["primary", "主要武器"],
   ["archgun", "Archwing 槍械"], ["archmelee", "Archwing 近戰"], ["mech", "亡骸機甲"], ["plexus", "銳捷號配設"]];
 const TABS: [Tab, string][] = [["gear", "裝備"], ["nodes", "星圖"], ["synd", "集團"], ["skills", "內蘊"], ["helminth", "Helminth"]];
 const NOTES: Record<Tab, string> = {
-  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。",
+  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件。",
   nodes: "點「一般」「鋼韌」標記通過。+N 是首通還能拿的段位經驗，一般與鋼韌之道各給一次；銳捷號兩邊都沒有。",
   synd: "用 −／+ 調到目前段位。六大集團互相敵對，不打算刷的按「略過」。",
   skills: "用 −／+ 調到目前等級，每級 1,500 段位經驗。",
@@ -37,6 +37,7 @@ const KNOWN: Known = {
   nodes: new Set(DATA.nodes.map(x => x.id)),
   ranks: new Map([...DATA.synd, ...DATA.skills].map(x => [x.id, x.max])),
   fed: new Set(DATA.helminth.map(x => x.id)),
+  parts: new Set(DATA.items.flatMap(i => i.parts?.map(p => p.id) ?? [])),
   skip: new Set([...DATA.items.map(x => `gear:${x.id}`), ...DATA.nodes.map(x => `nodes:${x.id}`), ...DATA.synd.map(x => `synd:${x.id}`),
     ...DATA.skills.map(x => `skills:${x.id}`), ...DATA.helminth.map(x => `helminth:${x.id}`)]),
 };
@@ -55,6 +56,7 @@ try {
 } catch { /* 壞掉或被擋就從空的開始 */ }
 let undo: Marks | null = null;   // 批次勾選或匯入前的狀態；之後再動手改就失效
 let q = "", chip = "";
+let reopen: string | undefined;   // 重畫後要打開的遺物彈出框
 
 const say = (text: string, bad = false): void => { const m = $("msg"); m.className = bad ? "msg small bad" : "msg small"; m.textContent = text; };
 function persist(): void {
@@ -67,7 +69,7 @@ function bulk(text: string, f: () => void): void { const before = copy(); f(); u
 const toggle = (xs: string[], id: string): string[] => (xs.includes(id) ? xs.filter(x => x !== id) : [...xs, id]);
 
 // ---------- 每個分頁的資料 ----------
-interface Row { key: string; id: string; zh: string; en: string; done: boolean; meta: Child[]; lead?: HTMLElement; rank?: [number, number]; right: string; wiki?: string }
+interface Row { key: string; id: string; zh: string; en: string; done: boolean; meta: Child[]; lead?: HTMLElement; rank?: [number, number]; right: string; wiki?: string; wfm?: string; relics?: boolean }
 interface Group { id: string; title: string; rows: Row[]; left: number; total: number; bulk: HTMLElement[] }
 const skipped = (tab: Tab, id: string): boolean => marks.skip.includes(`${tab}:${id}`);
 const nodes = (): typeof DATA.nodes => ui.xpOnly ? DATA.nodes.filter(n => n.xp > 0) : DATA.nodes;
@@ -111,10 +113,11 @@ function tally(tab: Tab): { left: number; total: number } {
 function row(tab: Tab, id: string): Row {
   const done = isDone(tab, id), key = `${tab}:${id}`;
   if (tab === "gear") {
-    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40;
+    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40, got = i.parts?.filter(p => marks.parts.includes(p.id)).length ?? 0;
     return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh),
-      meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`)],
-      rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en };
+      meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`),
+        !done && got > 0 && h("span", { class: "tag on" }, got === i.parts!.length ? "部件齊了" : `部件 ${got}/${i.parts!.length}`)],
+      rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en, wfm: i.wfm, relics: !!i.parts };
   }
   if (tab === "nodes") {
     const n = NODE.get(id)!, s = nodeState(n, marks.nodes[id], ui.steel);
@@ -165,12 +168,37 @@ function rowEl(r: Row): HTMLElement {
       "aria-label": gear ? `${r.zh} ${d > 0 ? "下" : "上"}一階` : `${r.zh} ${d > 0 ? "加" : "減"} 1 級` }, text);
   return h("li", { class: `row${r.done ? " done" : ""}` },
     r.lead ?? null,
-    h("div", { class: "name" }, h("b", {}, r.zh), r.en !== r.zh && h("span", { class: "en" }, r.en), ...r.meta),
+    h("div", { class: r.relics ? "name has-rel" : "name", ...(r.relics ? { "data-rel": r.id } : {}) }, h("b", {}, r.zh), r.en !== r.zh && h("span", { class: "en" }, r.en), ...r.meta,
+      !!r.relics && h("button", { type: "button", class: "tag rel-btn", "data-rel-btn": r.id, "aria-expanded": "false", "aria-label": `${r.zh} 的遺物來源` }, "遺物"),
+      !!r.relics && h("div", { class: "pop" })),
     r.rank ? h("div", { class: "prog" }, step(-1, "−", r.rank[0] <= 0), meter(r.rank[0], r.rank[1]), h("span", { class: "num" }, `${r.rank[0]}/${r.rank[1]}`), step(1, "+", r.rank[0] >= r.rank[1])) : null,
     h("span", { class: "num right" }, r.right),
+    r.wfm ? h("a", { href: market(r.wfm), target: "_blank", rel: "noopener noreferrer", "aria-label": `${r.zh} 的 warframe.market 頁面` }, "市場") : null,
     r.wiki ? h("a", { href: `https://wiki.warframe.com/w/${encodeURIComponent(r.wiki.replaceAll(" ", "_"))}#Acquisition`, target: "_blank", rel: "noopener noreferrer", "aria-label": `${r.zh} 的取得方式（wiki）` }, "取得") : null,
     h("button", { type: "button", class: "link", "data-skip": r.key, "aria-label": `略過 ${r.zh}` }, "略過"));
 }
+const market = (slug: string): string => `https://warframe.market/zh-hant/items/${encodeURIComponent(slug)}`;
+// 遺物彈出框：清單重畫很頻繁，內容等第一次指到才建
+const RARITY = ["普通", "罕見", "稀有"];
+function fillPop(host: HTMLElement): HTMLElement {
+  const pop = host.querySelector<HTMLElement>(".pop")!;
+  if (pop.childElementCount) return pop;
+  const i = ITEM.get(host.dataset.rel!)!;
+  const link = (slug: string | undefined, label: string, text: string): Child =>
+    slug ? h("a", { href: market(slug), target: "_blank", rel: "noopener noreferrer", "aria-label": label }, text) : null;
+  pop.append(
+    h("div", { class: "pop-head" }, h("b", {}, `${i.zh} 遺物來源`), link(i.wfm, `${i.zh} 套裝的 warframe.market 頁面`, "市場（套裝）")),
+    ...i.parts!.map(p => h("div", { class: "part" },
+      h("div", { class: "part-name" }, h("label", { class: "check" }, box("part", p.id, marks.parts.includes(p.id), `已有 ${i.zh} ${p.zh}`), h("b", {}, p.zh)),
+        p.en !== p.zh && h("span", { class: "en" }, p.en), link(p.wfm, `${i.zh} ${p.zh} 的 warframe.market 頁面`, "市場")),
+      ...[2, 1, 0].map(r => p.drops.filter(d => d[1] === r)).map((ds, k) => ds.length > 0 && h("p", { class: `drops r${2 - k}` },
+        h("span", { class: "rar" }, RARITY[2 - k]), ...ds.map(([ix]) => h("span", { class: "relic", title: DATA.relics[ix].en }, DATA.relics[ix].zh)))))),
+    h("p", { class: "small muted" }, "含已入庫的遺物。"));
+  return pop;
+}
+const closePops = (except?: Element): void => {
+  for (const e of $("list").querySelectorAll(".has-rel.open")) if (e !== except) { e.classList.remove("open"); e.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "false"); }
+};
 function meter(a: number, b: number): HTMLElement {
   const fill = h("i");
   fill.style.width = `${b ? (a / b) * 100 : 0}%`;
@@ -179,6 +207,9 @@ function meter(a: number, b: number): HTMLElement {
 function render(): void {
   // 重畫後把焦點還給同一個控制項，鍵盤操作才不會每按一次就跳回頁首
   const f = document.activeElement as HTMLElement | null;
+  // 勾部件會重畫，原本開著的彈出框要再打開
+  const openRel = reopen ?? $("list").querySelector<HTMLElement>(".has-rel.open")?.dataset.rel;
+  reopen = undefined;
   const sel = f && $("list").contains(f) ? ["act", "id", "node", "which", "step", "gap", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
   $("tabs").replaceChildren(...TABS.map(([id, label]) => {
     const t = tally(id);
@@ -206,8 +237,10 @@ function render(): void {
       return h("li", { class: "row done" }, h("div", { class: "name" }, h("b", {}, x.zh), x.en !== x.zh && h("span", { class: "en" }, x.en)), h("button", { type: "button", class: "link", "data-unskip": k, "aria-label": `還原 ${x.zh}` }, "還原"));
     }))));
   $("list").replaceChildren(...list);
+  const host = openRel ? $("list").querySelector<HTMLElement>(`[data-rel="${CSS.escape(openRel)}"]`) : null;
+  if (host) { fillPop(host); host.classList.add("open"); host.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "true"); }
   if (sel) $("list").querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
-  $("foot").textContent = `資料 ${DATA.date}：DE Public Export 與 Warframe wiki。非官方工具，與 Digital Extremes 無關。`;
+  $("foot").textContent = `資料 ${DATA.date}：DE Public Export、Warframe wiki 與 warframe.market 商品清單。非官方工具，與 Digital Extremes 無關。`;
 }
 
 // ---------- 事件 ----------
@@ -233,11 +266,17 @@ function runBulk(kind: string, group: string): void {
     bulk(`${title}：鋼韌之道${all ? "已全部取消" : "已全部標為通過（一般一併標記）"}。`, () => { for (const id of sp) marks.nodes[id] = all ? 1 : 2; });
   }
 }
+// 滑鼠移入或鍵盤聚焦時先把內容建好，CSS 負責顯示
+for (const t of ["pointerover", "focusin"]) $("list").addEventListener(t, e => { const host = (e.target as Element).closest<HTMLElement>(".has-rel"); if (host) fillPop(host); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePops(); });
 document.addEventListener("click", e => {
-  const b = (e.target as Element).closest<HTMLElement>("button");
+  const t = e.target as Element;
+  if (!t.closest(".pop")) closePops(t.closest(".has-rel") ?? undefined);   // 點外面就收起；觸控沒有 hover，靠按鈕開
+  const b = t.closest<HTMLElement>("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.themeSet) setTheme(d.themeSet as Theme);
+  if (d.relBtn) { const host = b.closest<HTMLElement>(".has-rel")!; fillPop(host); b.setAttribute("aria-expanded", String(host.classList.toggle("open"))); }
+  else if (d.themeSet) setTheme(d.themeSet as Theme);
   else if (d.tab) { ui.tab = d.tab as Tab; chip = ""; persist(); render(); }
   else if (d.chip !== undefined) { chip = d.chip; render(); }
   else if (d.bulk) runBulk(d.bulk, d.group!);
@@ -259,6 +298,7 @@ $("list").addEventListener("change", e => {
   if (!id) return;
   if (act === "done") edit(() => { marks.done = toggle(marks.done, id); delete marks.levels[id]; });
   if (act === "fed") edit(() => { marks.fed = toggle(marks.fed, id); });
+  if (act === "part") { reopen = (e.target as HTMLElement).closest<HTMLElement>(".has-rel")?.dataset.rel; edit(() => { marks.parts = toggle(marks.parts, id); }); }
 });
 $("q").addEventListener("input", e => { q = (e.target as HTMLInputElement).value.trim().toLowerCase(); render(); });
 for (const [id, k] of [["only-left", "onlyLeft"], ["steel", "steel"], ["xp-only", "xpOnly"]] as const)

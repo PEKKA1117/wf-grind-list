@@ -47,7 +47,7 @@ function readProgress(v: unknown): Progress {
 }
 const own = (o: Record<string, string>, k: string): string | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 
-// 進度以檔案為準；Helminth 與略過沿用傳入的
+// 進度以檔案為準；Helminth、略過與部件沿用傳入的
 function apply(p: Progress, items: Item[], base: Marks, known: Known): Marks {
   const done: string[] = [], levels: Obj = {}, nodes: Obj = {}, ranks: Obj = {};
   const owned = new Set<string>();
@@ -63,7 +63,7 @@ function apply(p: Progress, items: Item[], base: Marks, known: Known): Marks {
     for (const [k, v] of src) { const id = own(tags, k); if (id && v > 0) ranks[id] = Math.floor(v); }
   const founders = new Set(items.filter(i => i.founder).map(i => `gear:${i.id}`));
   const skip = base.skip.filter(k => !(founders.has(k) && owned.has(k)));   // 持有創始人裝備就不再略過
-  return cleanMarks({ done, levels, nodes, ranks, fed: base.fed, skip }, known).marks;
+  return cleanMarks({ done, levels, nodes, ranks, fed: base.fed, skip, parts: base.parts }, known).marks;
 }
 
 function readProgressFile(j: Obj, known: Known, items: Item[], cur: Marks): Imported {

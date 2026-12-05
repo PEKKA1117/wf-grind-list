@@ -13,7 +13,8 @@ A checklist for Warframe. Tick off what you finished and see what is left. It ne
 - `scripts/gen-data.mjs` 產生 `src/data.json`；`save.ts` 匯出檔的格式與驗證；`import.ts` 分辨與轉換匯入檔；`calc.ts` 段位經驗與完成判定；`main.ts` 渲染
 - `./build.sh`：測試 → 型別檢查 → 打包成單檔。腳本以 CSP 雜湊放行，改完一定要重新 build
 - 遊戲改版後：`npm run data && ./build.sh`（需要 `xz`）
-- 存檔的 key 是遊戲 uniqueName 或 `gen-data.mjs` 裡的 id，不要改
+- 存檔的 key 是遊戲 uniqueName 或 `gen-data.mjs` 裡的 id，不要改；Prime 部件的勾選存的是部件藍圖的 uniqueName
+- Prime 裝備的遺物來源由 Public Export 的遺物與配方推得，入庫的遺物也列；「市場」連結只在 warframe.market 的 `gameRef` 對得到時出現
 
 ## 已知限制
 

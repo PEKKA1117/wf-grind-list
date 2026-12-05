@@ -4,10 +4,13 @@ import raw from "./data.json" with { type: "json" };
 export interface Named { id: string; en: string; zh: string }
 export type Cat = "frame" | "primary" | "secondary" | "melee" | "companion" | "robotic" | "archwing" | "archgun" | "archmelee"
   | "mech" | "zaw" | "kitgun" | "amp" | "kdrive" | "plexus";
-export interface Item extends Named { cat: Cat; max: number; mr: number; pts: number; founder?: boolean }
+// 部件：id 是遊戲內部件或藍圖的 uniqueName（存檔 key）；drops 是 [relics 的索引, 稀有度 0 普通／1 罕見／2 稀有]；wfm 是 warframe.market 的 slug
+export interface Part { id: string; en: string; zh: string; wfm?: string; drops: [number, number][] }
+export interface Item extends Named { cat: Cat; max: number; mr: number; pts: number; founder?: boolean; wfm?: string; parts?: Part[] }
+export interface Relic { en: string; zh: string }
 export interface Node extends Named { sys: string; sysEn: string; mission: string; junction: boolean; xp: number; spOpt?: boolean }
 export interface Synd extends Named { max: number }
 export interface Skill extends Named { group: string; max: number }
-interface Data { date: string; items: Item[]; nodes: Node[]; synd: Synd[]; skills: Skill[]; helminth: Named[] }
+interface Data { date: string; items: Item[]; relics: Relic[]; nodes: Node[]; synd: Synd[]; skills: Skill[]; helminth: Named[] }
 
 export const DATA = raw as unknown as Data;

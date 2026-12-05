@@ -5,8 +5,8 @@
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 
-const fetchText = async url => {
-  const r = await fetch(url);
+const fetchText = async (url, headers = {}) => {
+  const r = await fetch(url, { headers });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.text();
 };
@@ -67,6 +67,53 @@ for (const kind of ["Warframes", "Weapons", "Sentinels"]) {
 }
 items.push({ id: "plexus", cat: "plexus", en: "Plexus", zh: "銳捷號配設", max: 30, mr: 0, pts: 200 });
 
+// ---------- 遺物與 warframe.market ----------
+// 遺物獎勵是藍圖或部件；沿配方往上找到清單裡的裝備。入庫的遺物也列，不判斷能不能刷
+const ITEM = new Map(items.map(i => [i.id, i]));
+const [relicsEx, resources, recipes] = await Promise.all([load("RelicArcane"), load("Resources"), enIdx("Recipes")]);
+const recipe = new Map(recipes.map(r => [r.uniqueName, r]));
+const usedIn = new Map();
+for (const r of recipes) if (ITEM.has(r.resultType)) for (const g of r.ingredients ?? []) usedIn.set(g.ItemType, [...(usedIn.get(g.ItemType) ?? []), r.resultType]);
+const resEn = new Map(resources.e.map(x => [x.uniqueName, x.name]));
+// warframe.market 的 gameRef 就是 uniqueName，有對應才算可交易；Node 預設的 User-Agent 會被 Cloudflare 擋
+const wfm = new Map((JSON.parse(await fetchText("https://api.warframe.market/v2/items", { "User-Agent": "wf-grind-list-data/1" })).data ?? []).map(x => [x.gameRef, x.slug]));
+const RARITY = { COMMON: 0, UNCOMMON: 1, RARE: 2 };
+const relics = [], relicIdx = new Map(), parts = new Map();   // item id → Map(part path → part)
+const shortName = (full, item) => full.startsWith(`${item} `) ? full.slice(item.length + 1) : full;
+for (const r of relicsEx.e) {
+  if (!r.relicRewards || r.uniqueName.includes("Immortal")) continue;   // 鎮魂遺物只出模組
+  const en = r.name.replace(/ Relic$/, ""), zh = (relicsEx.zh.get(r.uniqueName)?.name ?? r.name).replace(/ ?遺物$/, "");
+  // 同一個遺物有四種精煉，名稱相同
+  if (!relicIdx.has(en)) { relicIdx.set(en, relics.length); relics.push({ en, zh }); }
+  for (const w of r.relicRewards) {
+    const path = w.rewardName.replace("/StoreItems", ""), bp = recipe.get(path);
+    let owners, comp = path;
+    if (bp && ITEM.has(bp.resultType)) owners = [bp.resultType];   // 主藍圖
+    else { if (bp) comp = bp.resultType; owners = usedIn.get(comp) ?? []; }
+    if (comp.includes("/MiscItems/")) continue;   // Forma 等通用材料
+    for (const id of new Set(owners)) {
+      const it = ITEM.get(id), m = parts.get(id) ?? parts.set(id, new Map()).get(id);
+      const isBp = comp === path && bp && ITEM.has(bp.resultType);
+      const p = m.get(path) ?? m.set(path, { id: path,
+        en: isBp ? "Blueprint" : shortName(clean(resEn.get(comp) ?? comp.split("/").pop()), it.en),
+        zh: isBp ? "藍圖" : shortName(clean(resources.zh.get(comp)?.name ?? resEn.get(comp) ?? comp.split("/").pop()), it.zh),
+        ...(wfm.has(path) ? { wfm: wfm.get(path) } : {}), drops: [] }).get(path);
+      const ix = relicIdx.get(en);
+      if (!p.drops.some(d => d[0] === ix)) p.drops.push([ix, RARITY[w.rarity] ?? 0]);
+    }
+  }
+}
+// 藍圖排最前，其餘依英文名；同一部件的遺物依稀有度高到低、再依名稱
+const TIER = ["Lith", "Meso", "Neo", "Axi"];
+const relicOrder = ix => { const [t, c] = relics[ix].en.split(" "); return [TIER.indexOf(t) < 0 ? 9 : TIER.indexOf(t), c]; };
+for (const it of items) {
+  if (wfm.has(it.id)) it.wfm = wfm.get(it.id);
+  const m = parts.get(it.id);
+  if (!m) continue;
+  it.parts = [...m.values()].sort((a, b) => Number(b.en === "Blueprint") - Number(a.en === "Blueprint") || a.en.localeCompare(b.en, "en"));
+  for (const p of it.parts) p.drops.sort((a, b) => b[1] - a[1] || relicOrder(a[0])[0] - relicOrder(b[0])[0] || relicOrder(a[0])[1].localeCompare(relicOrder(b[0])[1], "en", { numeric: true }));
+}
+
 // ---------- 星圖 ----------
 const regions = await load("Regions");
 const regEn = new Map(regions.e.map(x => [x.uniqueName, x]));
@@ -120,6 +167,6 @@ const byEn = (a, b) => a.en.localeCompare(b.en, "en");
 items.sort(byEn); helminth.sort(byEn);
 nodes.sort((a, b) => a.order - b.order || a.sysEn.localeCompare(b.sysEn) || Number(a.junction) - Number(b.junction) || byEn(a, b));
 const date = new Date().toISOString().slice(0, 10);
-await writeFile(new URL("../src/data.json", import.meta.url), JSON.stringify({ date, items, nodes, synd, skills, helminth }));
-console.log({ date, items: items.length, nodes: nodes.length, xp: nodes.reduce((a, n) => a + n.xp, 0), synd: synd.length, skills: skills.length, helminth: helminth.length });
+await writeFile(new URL("../src/data.json", import.meta.url), JSON.stringify({ date, items, relics, nodes, synd, skills, helminth }));
+console.log({ date, items: items.length, nodes: nodes.length, xp: nodes.reduce((a, n) => a + n.xp, 0), synd: synd.length, skills: skills.length, helminth: helminth.length, relics: relics.length, withRelics: items.filter(i => i.parts).length, tradable: items.filter(i => i.wfm).length });
 console.log("未翻譯的任務類型:", [...new Set(nodes.map(n => n.mission))].filter(x => /^[A-Za-z]/.test(x)).join(", "));
