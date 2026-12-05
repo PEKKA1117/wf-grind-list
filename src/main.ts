@@ -22,7 +22,7 @@ const CATS: [Cat, string][] = [["frame", "戰甲"], ["primary", "主要武器"],
   ["archgun", "Archwing 槍械"], ["archmelee", "Archwing 近戰"], ["mech", "亡骸機甲"], ["plexus", "銳捷號配設"]];
 const TABS: [Tab, string][] = [["gear", "裝備"], ["nodes", "星圖"], ["synd", "集團"], ["skills", "內蘊"], ["helminth", "Helminth"]];
 const NOTES: Record<Tab, string> = {
-  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件。",
+  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件；右邊可以只看或不看 Prime。",
   nodes: "點「一般」「鋼韌」標記通過。+N 是首通還能拿的段位經驗，一般與鋼韌之道各給一次；銳捷號兩邊都沒有。",
   synd: "用 −／+ 調到目前段位。六大集團互相敵對，不打算刷的按「略過」。",
   skills: "用 −／+ 調到目前等級，每級 1,500 段位經驗。",
@@ -41,9 +41,10 @@ const KNOWN: Known = {
   skip: new Set([...DATA.items.map(x => `gear:${x.id}`), ...DATA.nodes.map(x => `nodes:${x.id}`), ...DATA.synd.map(x => `synd:${x.id}`),
     ...DATA.skills.map(x => `skills:${x.id}`), ...DATA.helminth.map(x => `helminth:${x.id}`)]),
 };
-interface Ui { tab: Tab; onlyLeft: boolean; steel: boolean; xpOnly: boolean }
+type PrimeView = "all" | "only" | "hide";
+interface Ui { tab: Tab; onlyLeft: boolean; steel: boolean; xpOnly: boolean; prime: PrimeView }
 let marks: Marks = { ...emptyMarks(), skip: [...FOUNDERS] };
-const ui: Ui = { tab: "gear", onlyLeft: true, steel: true, xpOnly: false };
+const ui: Ui = { tab: "gear", onlyLeft: true, steel: true, xpOnly: false, prime: "all" };
 try {
   const raw = localStorage.getItem(KEY);
   if (raw) {
@@ -52,6 +53,7 @@ try {
     const u = s.ui ?? {};
     if (TABS.some(([t]) => t === u.tab)) ui.tab = u.tab as Tab;
     ui.onlyLeft = u.onlyLeft !== false; ui.steel = u.steel !== false; ui.xpOnly = u.xpOnly === true;
+    if (u.prime === "only" || u.prime === "hide") ui.prime = u.prime;
   }
 } catch { /* 壞掉或被擋就從空的開始 */ }
 let undo: Marks | null = null;   // 批次勾選或匯入前的狀態；之後再動手改就失效
@@ -85,8 +87,12 @@ const pill = (id: string, which: "normal" | "sp", on: boolean, name: string): HT
 const bulkBtn = (kind: string, group: string, text: string): HTMLElement => h("button", { type: "button", class: "link", "data-bulk": kind, "data-group": group }, text);
 
 // 某分頁某組的項目 ID（不含略過）
+// 裝備的 Prime 篩選：篩掉的不顯示、不算進剩餘數，批次也不會動到
+const isPrime = (i: Item): boolean => / Prime$/.test(i.en);
+const primeOk = (i: Item): boolean => ui.prime === "all" || isPrime(i) === (ui.prime === "only");
+const gearIn = (cat: string): Item[] => DATA.items.filter(i => i.cat === cat && primeOk(i));
 function members(tab: Tab, group: string): string[] {
-  const xs = tab === "gear" ? DATA.items.filter(i => i.cat === group) : tab === "nodes" ? nodes().filter(n => n.sys === group)
+  const xs = tab === "gear" ? gearIn(group) : tab === "nodes" ? nodes().filter(n => n.sys === group)
     : tab === "synd" ? DATA.synd : tab === "skills" ? DATA.skills.filter(s => s.group === group) : DATA.helminth;
   return xs.map(x => x.id).filter(id => !skipped(tab, id));
 }
@@ -238,12 +244,14 @@ function render(): void {
     return h("button", { type: "button", "data-tab": id, "aria-pressed": String(ui.tab === id) }, h("span", {}, label), h("b", { class: "num" }, fmt(t.left)), h("small", { class: "num" }, `共 ${fmt(t.total)}`));
   }));
   const gs0 = groupIds(ui.tab);
-  $("chips").replaceChildren(...(ui.tab === "gear" || ui.tab === "nodes" ? [["", "全部"] as [string, string], ...gs0] : []).map(([id, label]) =>
+  $("chips").replaceChildren(...(ui.tab === "gear" || ui.tab === "nodes" ? [["", "全部"] as [string, string], ...gs0.filter(([g]) => ui.tab !== "gear" || gearIn(g).length > 0)] : []).map(([id, label]) =>
     h("button", { type: "button", "data-chip": id, "aria-pressed": String(chip === id) }, label)));
   $<HTMLInputElement>("only-left").checked = ui.onlyLeft;
   $<HTMLInputElement>("steel").checked = ui.steel;
   $<HTMLInputElement>("xp-only").checked = ui.xpOnly;
   $("steel-wrap").hidden = $("xp-wrap").hidden = ui.tab !== "nodes";
+  $("prime-wrap").hidden = ui.tab !== "gear";
+  for (const b of $("prime-wrap").querySelectorAll<HTMLElement>("[data-prime]")) b.setAttribute("aria-pressed", String(b.dataset.prime === ui.prime));
   $("note").textContent = NOTES[ui.tab];
   $("undo").hidden = !undo;
 
@@ -315,6 +323,7 @@ document.addEventListener("click", e => {
   else if (d.themeSet) setTheme(d.themeSet as Theme);
   else if (d.tab) { ui.tab = d.tab as Tab; chip = ""; persist(); render(); }
   else if (d.chip !== undefined) { chip = d.chip; render(); }
+  else if (d.prime) { ui.prime = d.prime as PrimeView; if (chip && !gearIn(chip).length) chip = ""; persist(); render(); }
   else if (d.bulk) runBulk(d.bulk, d.group!);
   else if (d.node) edit(() => { const m = toggleNode(marks.nodes[d.node!], d.which as "normal" | "sp"); if (m === undefined) delete marks.nodes[d.node!]; else marks.nodes[d.node!] = m; });
   else if (d.step) edit(() => {
