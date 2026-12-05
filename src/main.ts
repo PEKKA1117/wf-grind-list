@@ -56,7 +56,6 @@ try {
 } catch { /* 壞掉或被擋就從空的開始 */ }
 let undo: Marks | null = null;   // 批次勾選或匯入前的狀態；之後再動手改就失效
 let q = "", chip = "";
-let reopen: string | undefined;   // 重畫後要打開的遺物彈出框
 
 const say = (text: string, bad = false): void => { const m = $("msg"); m.className = bad ? "msg small bad" : "msg small"; m.textContent = text; };
 function persist(): void {
@@ -205,9 +204,22 @@ function partBoxes(item: string, p: { id: string; zh: string; need?: number }): 
     return b;
   });
 }
-const closePops = (except?: Element): void => {
-  for (const e of $("list").querySelectorAll(".has-rel.open")) if (e !== except) { e.classList.remove("open"); e.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "false"); }
-};
+// 同一時間只開一個：指到 0.25 秒後才開（掃過清單不會一直跳），離開後留 0.3 秒（滑出去再回來不會斷）；
+// 新的一開，舊的立刻關。按「遺物」會釘住，指到別列或點外面才關
+let shown: HTMLElement | null = null, pinned = false, showT = 0, hideT = 0;
+function showPop(host: HTMLElement, pin = false): void {
+  clearTimeout(showT); clearTimeout(hideT);
+  if (shown !== host) { hidePop(); fillPop(host); host.classList.add("show"); host.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "true"); shown = host; pinned = false; }
+  pinned ||= pin;
+}
+function hidePop(): void {
+  clearTimeout(hideT);
+  if (!shown) return;
+  const host = shown;
+  shown = null; pinned = false;
+  host.classList.remove("show"); host.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "false");
+  if (host.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+}
 function meter(a: number, b: number): HTMLElement {
   const fill = h("i");
   fill.style.width = `${b ? (a / b) * 100 : 0}%`;
@@ -217,8 +229,9 @@ function render(): void {
   // 重畫後把焦點還給同一個控制項，鍵盤操作才不會每按一次就跳回頁首
   const f = document.activeElement as HTMLElement | null;
   // 勾部件會重畫，原本開著的彈出框要再打開
-  const openRel = reopen ?? $("list").querySelector<HTMLElement>(".has-rel.open")?.dataset.rel;
-  reopen = undefined;
+  // 勾部件等操作會重畫，開著的彈出框要在新的 DOM 上再打開
+  const openRel = shown?.dataset.rel, wasPinned = pinned;
+  shown = null; clearTimeout(showT); clearTimeout(hideT);
   const sel = f && $("list").contains(f) ? ["act", "id", "n", "node", "which", "step", "gap", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
   $("tabs").replaceChildren(...TABS.map(([id, label]) => {
     const t = tally(id);
@@ -247,7 +260,7 @@ function render(): void {
     }))));
   $("list").replaceChildren(...list);
   const host = openRel ? $("list").querySelector<HTMLElement>(`[data-rel="${CSS.escape(openRel)}"]`) : null;
-  if (host) { fillPop(host); host.classList.add("open"); host.querySelector("[data-rel-btn]")?.setAttribute("aria-expanded", "true"); }
+  if (host) showPop(host, wasPinned);
   if (sel) $("list").querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   $("foot").textContent = `資料 ${DATA.date}：DE Public Export、Warframe wiki 與 warframe.market 商品清單。非官方工具，與 Digital Extremes 無關。`;
 }
@@ -275,16 +288,30 @@ function runBulk(kind: string, group: string): void {
     bulk(`${title}：鋼韌之道${all ? "已全部取消" : "已全部標為通過（一般一併標記）"}。`, () => { for (const id of sp) marks.nodes[id] = all ? 1 : 2; });
   }
 }
-// 滑鼠移入或鍵盤聚焦時先把內容建好，CSS 負責顯示
-for (const t of ["pointerover", "focusin"]) $("list").addEventListener(t, e => { const host = (e.target as Element).closest<HTMLElement>(".has-rel"); if (host) fillPop(host); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closePops(); });
+const relHost = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>(".has-rel") : null);
+$("list").addEventListener("pointerover", e => {
+  const host = relHost(e.target);
+  if (!host) return;
+  if (host === shown) { clearTimeout(hideT); return; }
+  if (relHost(e.relatedTarget) === host) return;   // 在同一列裡移動，計時照舊
+  clearTimeout(showT); showT = setTimeout(() => showPop(host), 250);
+});
+$("list").addEventListener("pointerout", e => {
+  const host = relHost(e.target);
+  if (!host || relHost(e.relatedTarget) === host) return;
+  clearTimeout(showT);
+  if (host === shown && !pinned) hideT = setTimeout(hidePop, 300);
+});
+// 鍵盤：Tab 進到某列就開那列
+$("list").addEventListener("focusin", e => { const host = relHost(e.target); if (host && host !== shown) showPop(host); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") hidePop(); });
 document.addEventListener("click", e => {
   const t = e.target as Element;
-  if (!t.closest(".pop")) closePops(t.closest(".has-rel") ?? undefined);   // 點外面就收起；觸控沒有 hover，靠按鈕開
+  if (shown && !shown.contains(t)) hidePop();   // 點外面就收起；觸控沒有 hover，靠按鈕開
   const b = t.closest<HTMLElement>("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.relBtn) { const host = b.closest<HTMLElement>(".has-rel")!; fillPop(host); b.setAttribute("aria-expanded", String(host.classList.toggle("open"))); }
+  if (d.relBtn) { const host = b.closest<HTMLElement>(".has-rel")!; if (shown === host && pinned) hidePop(); else showPop(host, true); }
   else if (d.themeSet) setTheme(d.themeSet as Theme);
   else if (d.tab) { ui.tab = d.tab as Tab; chip = ""; persist(); render(); }
   else if (d.chip !== undefined) { chip = d.chip; render(); }
@@ -307,7 +334,7 @@ $("list").addEventListener("change", e => {
   if (!id) return;
   if (act === "done") edit(() => { marks.done = toggle(marks.done, id); delete marks.levels[id]; });
   if (act === "fed") edit(() => { marks.fed = toggle(marks.fed, id); });
-  if (act === "part") { reopen = (e.target as HTMLElement).closest<HTMLElement>(".has-rel")?.dataset.rel; const v = (marks.parts[id] ?? 0) + ((e.target as HTMLInputElement).checked ? 1 : -1);
+  if (act === "part") { const v = (marks.parts[id] ?? 0) + ((e.target as HTMLInputElement).checked ? 1 : -1);
     edit(() => { if (v > 0) marks.parts[id] = v; else delete marks.parts[id]; }); }
 });
 $("q").addEventListener("input", e => { q = (e.target as HTMLInputElement).value.trim().toLowerCase(); render(); });
