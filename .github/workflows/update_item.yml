@@ -1,0 +1,55 @@
+# 遊戲改版後手動觸發：重抓全部資料與價格，開 PR 附上變動摘要；merge 後 Pages 才會更新
+# repo 不允許 Actions 開 PR 時，只推分支，摘要頁面會附上建立 PR 的連結
+name: Update game data
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: data
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: cp src/data.json "$RUNNER_TEMP/data-old.json"
+      - run: node scripts/gen-data.mjs
+      - name: Diff
+        id: diff
+        run: |
+          set +e
+          node scripts/diff-data.mjs "$RUNNER_TEMP/data-old.json" src/data.json "$RUNNER_TEMP/summary.md"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ $code -eq 3 ]; then echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif [ $code -eq 0 ]; then echo "changed=true" >> "$GITHUB_OUTPUT"
+          else exit $code; fi
+      - if: steps.diff.outputs.changed == 'true'
+        run: node scripts/gen-prices.mjs
+      - if: steps.diff.outputs.changed == 'true'
+        run: ./build.sh
+      - name: Open PR
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="data-$(date -u +%Y%m%d-%H%M)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add src/data.json src/prices.json docs/index.html
+          git commit -m "Update game data ($(date -u +%F))"
+          git push -u origin "$branch"
+          if gh pr create --base main --head "$branch" --title "Update game data ($(date -u +%F))" --body-file "$RUNNER_TEMP/summary.md"; then
+            echo "PR 已建立" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Actions 不能開 PR，請手動建立：${{ github.server_url }}/${{ github.repository }}/compare/main...$branch?expand=1" >> "$GITHUB_STEP_SUMMARY"
+          fi

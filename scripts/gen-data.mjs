@@ -5,8 +5,9 @@
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 
+// 一律帶 User-Agent：Node 預設的會被部分網站的 Cloudflare 擋（GitHub Actions 上也要能跑）
 const fetchText = async (url, headers = {}) => {
-  const r = await fetch(url, { headers });
+  const r = await fetch(url, { headers: { "User-Agent": "wf-grind-list-data/1", ...headers } });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.text();
 };
@@ -14,7 +15,7 @@ const clean = s => s.replace(/<[^>]+>\s*/g, "").replace(/\s+/g, " ").trim();
 
 // ---------- DE Public Export ----------
 const index = async lang => {
-  const r = await fetch(`https://origin.warframe.com/PublicExport/index_${lang}.txt.lzma`);
+  const r = await fetch(`https://origin.warframe.com/PublicExport/index_${lang}.txt.lzma`, { headers: { "User-Agent": "wf-grind-list-data/1" } });
   if (!r.ok) throw new Error(`index ${r.status}`);
   let out;
   // 檔尾不標準，xz 解完會回非零；內容完整，取 stdout 即可
@@ -78,8 +79,8 @@ for (const r of recipes) if (ITEM.has(r.resultType)) for (const g of r.ingredien
   needOf.set(`${r.resultType}|${g.ItemType}`, g.ItemCount ?? 1);
 }
 const resEn = new Map(resources.e.map(x => [x.uniqueName, x.name]));
-// warframe.market 的 gameRef 就是 uniqueName，有對應才算可交易；Node 預設的 User-Agent 會被 Cloudflare 擋
-const wfm = new Map((JSON.parse(await fetchText("https://api.warframe.market/v2/items", { "User-Agent": "wf-grind-list-data/1" })).data ?? []).map(x => [x.gameRef, x.slug]));
+// warframe.market 的 gameRef 就是 uniqueName，有對應才算可交易
+const wfm = new Map((JSON.parse(await fetchText("https://api.warframe.market/v2/items")).data ?? []).map(x => [x.gameRef, x.slug]));
 const RARITY = { COMMON: 0, UNCOMMON: 1, RARE: 2 };
 const relics = [], relicIdx = new Map(), parts = new Map();   // item id → Map(part path → part)
 const shortName = (full, item) => full.startsWith(`${item} `) ? full.slice(item.length + 1) : full;
