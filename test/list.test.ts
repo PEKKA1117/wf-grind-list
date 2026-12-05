@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { itemXp, nodeState, toggleNode } from "../src/calc.ts";
+import { itemXp, nodeState, stepGap, toggleNode } from "../src/calc.ts";
 import { cleanMarks, emptyMarks, makeExport, parseExport, SaveError, type Known, type Marks } from "../src/save.ts";
 
 const D = JSON.parse(await readFile(new URL("../src/data.json", import.meta.url), "utf8"));
@@ -55,4 +55,10 @@ test("資料：40 級裝備 54 件；可吞戰甲＝所有非 Prime／Umbra 戰�
   assert.equal(itemXp({ max: 40, pts: 100 }), 4000); assert.equal(itemXp({ max: 30, pts: 200 }), 6000);
   const want = D.items.filter((i: { cat: string; en: string }) => i.cat === "frame" && !/ (Prime|Umbra)$/.test(i.en)).map((i: { id: string }) => i.id).sort();
   assert.deepEqual(D.helminth.map((h: { id: string }) => h.id).sort(), want);
+});
+test("40 級裝備：+／− 跳到下一階（0、30、32…40），奇數等級對齊", () => {
+  assert.equal(stepGap(0, 1), 30); assert.equal(stepGap(30, 1), 32); assert.equal(stepGap(38, 1), 40); assert.equal(stepGap(40, 1), 40);
+  assert.equal(stepGap(33, 1), 34); assert.equal(stepGap(12, 1), 30);
+  assert.equal(stepGap(40, -1), 38); assert.equal(stepGap(32, -1), 30); assert.equal(stepGap(30, -1), 0); assert.equal(stepGap(0, -1), 0);
+  assert.equal(stepGap(33, -1), 32); assert.equal(stepGap(12, -1), 0);
 });

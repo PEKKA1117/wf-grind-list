@@ -14,3 +14,7 @@ export function toggleNode(mark: 1 | 2 | undefined, which: "normal" | "sp"): 1 |
   if (which === "normal") return mark === undefined ? 1 : undefined;
   return mark === 2 ? 1 : 2;
 }
+// 40 級裝備：先練到 30，之後每上一次 Forma 上限加 2。+／− 跳到下一階，匯入的奇數等級會對齊
+const GAPS = [0, 30, 32, 34, 36, 38, 40];
+export const stepGap = (level: number, dir: number): number =>
+  dir > 0 ? GAPS.find(g => g > level) ?? 40 : [...GAPS].reverse().find(g => g < level) ?? 0;

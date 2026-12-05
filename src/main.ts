@@ -1,6 +1,6 @@
 // 進入點：畫面渲染與事件。所有文字一律用 textContent，不拼 HTML
 import { DATA, type Cat, type Item } from "./data.ts";
-import { itemXp, nodeState, toggleNode } from "./calc.ts";
+import { itemXp, nodeState, stepGap, toggleNode } from "./calc.ts";
 import { readImport } from "./import.ts";
 import { setTheme, showTheme, type Theme } from "./theme.ts";
 import { cleanMarks, emptyMarks, makeExport, SaveError, type Known, type Marks } from "./save.ts";
@@ -22,7 +22,7 @@ const CATS: [Cat, string][] = [["frame", "戰甲"], ["primary", "主要武器"],
   ["archgun", "Archwing 槍械"], ["archmelee", "Archwing 近戰"], ["mech", "亡骸機甲"], ["plexus", "銳捷號配設"]];
 const TABS: [Tab, string][] = [["gear", "裝備"], ["nodes", "星圖"], ["synd", "集團"], ["skills", "內蘊"], ["helminth", "Helminth"]];
 const NOTES: Record<Tab, string> = {
-  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算。創始人限定的三件預設略過。",
+  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。",
   nodes: "點「一般」「鋼韌」標記通過。+N 是首通還能拿的段位經驗，一般與鋼韌之道各給一次；銳捷號兩邊都沒有。",
   synd: "用 −／+ 調到目前段位。六大集團互相敵對，不打算刷的按「略過」。",
   skills: "用 −／+ 調到目前等級，每級 1,500 段位經驗。",
@@ -111,9 +111,10 @@ function tally(tab: Tab): { left: number; total: number } {
 function row(tab: Tab, id: string): Row {
   const done = isDone(tab, id), key = `${tab}:${id}`;
   if (tab === "gear") {
-    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0;
-    return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh), meta: [i.mr > 0 && tag(`段位 ${i.mr}`), lv > 0 ? h("span", { class: "tag on" }, `${lv}/${i.max}`) : i.max === 40 && tag("40 級")],
-      right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en };
+    const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40;
+    return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh),
+      meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`)],
+      rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en };
   }
   if (tab === "nodes") {
     const n = NODE.get(id)!, s = nodeState(n, marks.nodes[id], ui.steel);
@@ -158,8 +159,10 @@ function groups(): Group[] {
 
 // ---------- 渲染 ----------
 function rowEl(r: Row): HTMLElement {
+  const gear = r.key.startsWith("gear:");
   const step = (d: number, text: string, off: boolean): HTMLElement =>
-    h("button", { type: "button", class: "step", "data-step": String(d), "data-id": r.id, disabled: off, "aria-label": `${r.zh} ${d > 0 ? "加" : "減"} 1 級` }, text);
+    h("button", { type: "button", class: "step", [gear ? "data-gap" : "data-step"]: String(d), "data-id": r.id, disabled: off,
+      "aria-label": gear ? `${r.zh} ${d > 0 ? "下" : "上"}一階` : `${r.zh} ${d > 0 ? "加" : "減"} 1 級` }, text);
   return h("li", { class: `row${r.done ? " done" : ""}` },
     r.lead ?? null,
     h("div", { class: "name" }, h("b", {}, r.zh), r.en !== r.zh && h("span", { class: "en" }, r.en), ...r.meta),
@@ -176,7 +179,7 @@ function meter(a: number, b: number): HTMLElement {
 function render(): void {
   // 重畫後把焦點還給同一個控制項，鍵盤操作才不會每按一次就跳回頁首
   const f = document.activeElement as HTMLElement | null;
-  const sel = f && $("list").contains(f) ? ["act", "id", "node", "which", "step", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
+  const sel = f && $("list").contains(f) ? ["act", "id", "node", "which", "step", "gap", "bulk", "group"].filter(k => f.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(f.dataset[k]!)}"]`).join("") : "";
   $("tabs").replaceChildren(...TABS.map(([id, label]) => {
     const t = tally(id);
     return h("button", { type: "button", "data-tab": id, "aria-pressed": String(ui.tab === id) }, h("span", {}, label), h("b", { class: "num" }, fmt(t.left)), h("small", { class: "num" }, `共 ${fmt(t.total)}`));
@@ -242,6 +245,11 @@ document.addEventListener("click", e => {
   else if (d.step) edit(() => {
     const id = d.id!, v = Math.max(0, Math.min(KNOWN.ranks.get(id)!, rankOf(id) + Number(d.step)));
     if (v) marks.ranks[id] = v; else delete marks.ranks[id];
+  });
+  else if (d.gap) edit(() => {
+    const id = d.id!, v = stepGap(marks.done.includes(id) ? 40 : marks.levels[id] ?? 0, Number(d.gap));
+    marks.done = marks.done.filter(x => x !== id); delete marks.levels[id];
+    if (v >= 40) marks.done.push(id); else if (v > 0) marks.levels[id] = v;
   });
   else if (d.skip) edit(() => { marks.skip.push(d.skip!); });
   else if (d.unskip) edit(() => { marks.skip = marks.skip.filter(x => x !== d.unskip); });
