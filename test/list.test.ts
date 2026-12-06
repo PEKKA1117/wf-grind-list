@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { itemXp, nodeState, stepGap, toggleNode } from "../src/calc.ts";
+import { earnedXp, itemXp, masteryRank, nodeState, rankName, rankXp, stepGap, toggleNode } from "../src/calc.ts";
 import { cleanMarks, emptyMarks, makeExport, parseExport, SaveError, type Known, type Marks } from "../src/save.ts";
 
 const D = JSON.parse(await readFile(new URL("../src/data.json", import.meta.url), "utf8"));
@@ -83,4 +83,22 @@ test("部件：只收認得的；舊版匯出檔沒有 parts 也能讀", () => {
   const { parts: _, ...old } = marks();
   assert.deepEqual(plain(parseExport(JSON.stringify({ ...makeExport(marks(), 1), marks: old }), known).marks.parts), {});
   assert.throws(() => parseExport(JSON.stringify({ ...makeExport(marks(), 1), marks: { ...old, parts: "x" } }), known), SaveError);
+});
+test("段位：門檻 2,500×n²，30 之後每級 147,500；邊界剛好升級", () => {
+  assert.equal(rankXp(1), 2500); assert.equal(rankXp(30), 2_250_000); assert.equal(rankXp(31), 2_397_500);
+  for (let r = 0; r <= 40; r++) {
+    assert.equal(masteryRank(rankXp(r)).rank, r, `剛好 ${r}`);
+    if (r > 0) assert.equal(masteryRank(rankXp(r) - 1).rank, r - 1, `差 1 到 ${r}`);
+  }
+  assert.deepEqual(masteryRank(-5), { rank: 0, cur: 0, next: 2500 });
+  assert.deepEqual(masteryRank(2_400_000), { rank: 31, cur: 2_397_500, next: 2_545_000 });
+  assert.equal(rankName(30), "段位 30"); assert.equal(rankName(32), "傳奇 2");
+});
+test("已拿段位經驗：滿級、半途、節點一般／鋼韌、內蘊；全滿等於清單總和", () => {
+  const d = { items: [{ id: "/W", max: 30, pts: 100 }, { id: "/K", max: 40, pts: 100 }], nodes: [{ id: "N", xp: 63 }, { id: "M", xp: 10 }], skills: [{ id: "S" }] };
+  assert.equal(earnedXp(d, { done: ["/W"], levels: { "/K": 32 }, nodes: { N: 1, M: 2 }, ranks: { S: 3 } }), 3000 + 3200 + 63 + 20 + 4500);
+  assert.equal(earnedXp(d, emptyMarks()), 0);
+  const all = { done: D.items.map((i: { id: string }) => i.id), levels: {}, nodes: Object.fromEntries(D.nodes.map((n: { id: string }) => [n.id, 2])),
+    ranks: Object.fromEntries(D.skills.map((s: { id: string; max: number }) => [s.id, s.max])) };
+  assert.equal(earnedXp(D, all), 3_225_138);
 });

@@ -1,6 +1,6 @@
 // 進入點：畫面渲染與事件。所有文字一律用 textContent，不拼 HTML
 import { DATA, PRICES, type Cat, type Item } from "./data.ts";
-import { itemXp, nodeState, stepGap, toggleNode } from "./calc.ts";
+import { earnedXp, itemXp, masteryRank, nodeState, rankName, stepGap, toggleNode } from "./calc.ts";
 import { readImport } from "./import.ts";
 import { setTheme, showTheme, type Theme } from "./theme.ts";
 import { cleanMarks, emptyMarks, makeExport, SaveError, type Known, type Marks } from "./save.ts";
@@ -240,6 +240,16 @@ function meter(a: number, b: number): HTMLElement {
   fill.style.width = `${b ? (a / b) * 100 : 0}%`;
   return h("span", { class: "meter", "aria-hidden": "true" }, fill);
 }
+// 依勾選推算的段位：只算清單裡的項目；遊戲裡經驗夠了還要通過段位測驗才會升級
+const XP_ALL = earnedXp(DATA, { done: DATA.items.map(i => i.id), levels: {}, nodes: Object.fromEntries(DATA.nodes.map(n => [n.id, 2 as const])), ranks: Object.fromEntries(DATA.skills.map(s => [s.id, s.max])) });
+function mrSummary(): HTMLElement[] {
+  const xp = earnedXp(DATA, marks), m = masteryRank(xp);
+  return [
+    h("div", { class: "mr-head" }, h("span", { class: "small muted", title: "只算清單裡勾過的；經驗夠了還要通過段位測驗" }, "依勾選推算"), h("b", {}, rankName(m.rank)), meter(xp - m.cur, m.next - m.cur),
+      h("span", { class: "num small" }, `距 ${rankName(m.rank + 1)} 還差 ${fmt(m.next - xp)}`)),
+    h("p", { class: "num small muted" }, `已拿 ${fmt(xp)} / 清單共 ${fmt(XP_ALL)} 段位經驗`),
+  ];
+}
 function render(): void {
   // 重畫後把焦點還給同一個控制項，鍵盤操作才不會每按一次就跳回頁首
   const f = document.activeElement as HTMLElement | null;
@@ -262,6 +272,7 @@ function render(): void {
   $("prime-wrap").hidden = ui.tab !== "gear";
   for (const b of $("prime-wrap").querySelectorAll<HTMLElement>("[data-prime]")) b.setAttribute("aria-pressed", String(b.dataset.prime === ui.prime));
   $("note").textContent = NOTES[ui.tab];
+  $("mr").replaceChildren(...mrSummary());
   $("undo").hidden = !undo;
 
   const list: HTMLElement[] = [], gs = groups();

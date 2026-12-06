@@ -18,3 +18,23 @@ export function toggleNode(mark: 1 | 2 | undefined, which: "normal" | "sp"): 1 |
 const GAPS = [0, 30, 32, 34, 36, 38, 40];
 export const stepGap = (level: number, dir: number): number =>
   dir > 0 ? GAPS.find(g => g > level) ?? 40 : [...GAPS].reverse().find(g => g < level) ?? 0;
+
+// 已拿的段位經驗：照勾選算，不管略過與「計入鋼韌之道」這些顯示用的篩選。節點 1 = 一般、2 = 一般 + 鋼韌，各給一次 xp
+export function earnedXp(d: { items: Pick<Item, "id" | "max" | "pts">[]; nodes: Pick<Node, "id" | "xp">[]; skills: { id: string }[] },
+  m: { done: readonly string[]; levels: Record<string, number>; nodes: Record<string, 1 | 2>; ranks: Record<string, number> }): number {
+  const done = new Set(m.done);
+  let xp = 0;
+  for (const i of d.items) xp += (done.has(i.id) ? i.max : Math.min(m.levels[i.id] ?? 0, i.max)) * i.pts;
+  for (const n of d.nodes) xp += n.xp * (m.nodes[n.id] ?? 0);
+  for (const s of d.skills) xp += (m.ranks[s.id] ?? 0) * 1500;
+  return xp;
+}
+// 段位門檻：MR n 要累計 2,500×n²；30 之後是傳奇段位，每級再加 147,500
+export const rankXp = (r: number): number => (r <= 30 ? 2500 * r * r : 2_250_000 + 147_500 * (r - 30));
+export function masteryRank(xp: number): { rank: number; cur: number; next: number } {
+  const x = Math.max(0, xp);
+  let r = Math.min(30, Math.floor(Math.sqrt(x / 2500)));
+  if (r >= 30) r = 30 + Math.floor((x - 2_250_000) / 147_500);
+  return { rank: r, cur: rankXp(r), next: rankXp(r + 1) };
+}
+export const rankName = (r: number): string => (r > 30 ? `傳奇 ${r - 30}` : `段位 ${r}`);
