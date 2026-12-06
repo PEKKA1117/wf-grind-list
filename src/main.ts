@@ -70,7 +70,7 @@ function bulk(text: string, f: () => void): void { const before = copy(); f(); u
 const toggle = (xs: string[], id: string): string[] => (xs.includes(id) ? xs.filter(x => x !== id) : [...xs, id]);
 
 // ---------- 每個分頁的資料 ----------
-interface Row { key: string; id: string; zh: string; en: string; done: boolean; meta: Child[]; lead?: HTMLElement; rank?: [number, number]; right: string; wiki?: string; wfm?: string; relics?: boolean }
+interface Row { key: string; id: string; zh: string; en: string; done: boolean; meta: Child[]; lead?: HTMLElement; rank?: [number, number]; right: string; wiki?: string; wfm?: string; pop?: "relic" | "parts" }
 interface Group { id: string; title: string; rows: Row[]; left: number; total: number; bulk: HTMLElement[] }
 const skipped = (tab: Tab, id: string): boolean => marks.skip.includes(`${tab}:${id}`);
 const nodes = (): typeof DATA.nodes => ui.xpOnly ? DATA.nodes.filter(n => n.xp > 0) : DATA.nodes;
@@ -122,7 +122,7 @@ function row(tab: Tab, id: string): Row {
     return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh),
       meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`),
         !done && got > 0 && h("span", { class: "tag on" }, got === need ? "部件齊了" : `部件 ${got}/${need}`)],
-      rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en, wfm: i.wfm, relics: !!i.parts };
+      rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en, wfm: i.wfm, pop: popKind(i) };
   }
   if (tab === "nodes") {
     const n = NODE.get(id)!, s = nodeState(n, marks.nodes[id], ui.steel);
@@ -173,9 +173,9 @@ function rowEl(r: Row): HTMLElement {
       "aria-label": gear ? `${r.zh} ${d > 0 ? "下" : "上"}一階` : `${r.zh} ${d > 0 ? "加" : "減"} 1 級` }, text);
   return h("li", { class: `row${r.done ? " done" : ""}` },
     r.lead ?? null,
-    h("div", { class: r.relics ? "name has-rel" : "name", ...(r.relics ? { "data-rel": r.id } : {}) }, h("b", {}, r.zh), r.en !== r.zh && h("span", { class: "en" }, r.en), ...r.meta,
-      !!r.relics && h("button", { type: "button", class: "tag rel-btn", "data-rel-btn": r.id, "aria-expanded": "false", "aria-label": `${r.zh} 的遺物來源` }, "遺物"),
-      !!r.relics && h("div", { class: "pop" })),
+    h("div", { class: r.pop ? "name has-rel" : "name", ...(r.pop ? { "data-rel": r.id } : {}) }, h("b", {}, r.zh), r.en !== r.zh && h("span", { class: "en" }, r.en), ...r.meta,
+      !!r.pop && h("button", { type: "button", class: "tag rel-btn", "data-rel-btn": r.id, "aria-expanded": "false", "aria-label": `${r.zh} 的${POP[r.pop]}` }, r.pop === "relic" ? "遺物" : "部件"),
+      !!r.pop && h("div", { class: "pop" })),
     r.rank ? h("div", { class: "prog" }, step(-1, "−", r.rank[0] <= 0), meter(r.rank[0], r.rank[1]), h("span", { class: "num" }, `${r.rank[0]}/${r.rank[1]}`), step(1, "+", r.rank[0] >= r.rank[1])) : null,
     h("span", { class: "num right" }, r.right),
     r.wfm ? priceTag(r.wfm) : null,
@@ -190,22 +190,24 @@ const priceTag = (slug: string): Child => {
   return v !== undefined && h("span", { class: "num price", title: `warframe.market 近 ${PRICES.days} 天成交中位數（${PRICES.date}）` }, `${fmt(v)}p`);
 };
 const market = (slug: string): string => `https://warframe.market/zh-hant/items/${encodeURIComponent(slug)}`;
-// 遺物彈出框：清單重畫很頻繁，內容等第一次指到才建
+// 部件彈出框：Prime 等列遺物來源；其餘（非 Prime 戰甲、Vandal 等）只列製作要的部件。清單重畫很頻繁，內容等第一次指到才建
+const popKind = (i: Item): Row["pop"] => !i.parts ? undefined : i.parts.some(p => p.drops.length > 0) ? "relic" : "parts";
+const POP = { relic: "遺物來源", parts: "部件" } as const;
 const RARITY = ["普通", "罕見", "稀有"];
 function fillPop(host: HTMLElement): HTMLElement {
   const pop = host.querySelector<HTMLElement>(".pop")!;
   if (pop.childElementCount) return pop;
-  const i = ITEM.get(host.dataset.rel!)!;
+  const i = ITEM.get(host.dataset.rel!)!, kind = popKind(i)!, relic = kind === "relic";
   const link = (slug: string | undefined, label: string, text: string): Child =>
     slug ? h("span", { class: "mk" }, priceTag(slug), h("a", { href: market(slug), target: "_blank", rel: "noopener noreferrer", "aria-label": label }, text)) : null;
   pop.append(
-    h("div", { class: "pop-head" }, h("b", {}, `${i.zh} 遺物來源`), link(i.wfm, `${i.zh} 套裝的 warframe.market 頁面`, "市場（套裝）")),
+    h("div", { class: "pop-head" }, h("b", {}, `${i.zh} ${POP[kind]}`), link(i.wfm, `${i.zh}${relic ? " 套裝" : ""} 的 warframe.market 頁面`, relic ? "市場（套裝）" : "市場")),
     ...i.parts!.map(p => h("div", { class: "part" },
       h("div", { class: "part-name" }, h("span", { class: "check" }, ...partBoxes(i.zh, p), h("b", {}, p.zh), (p.need ?? 1) > 1 && h("span", { class: "need" }, `×${p.need}`)),
         p.en !== p.zh && h("span", { class: "en" }, p.en), link(p.wfm, `${i.zh} ${p.zh} 的 warframe.market 頁面`, "市場")),
       ...[2, 1, 0].map(r => p.drops.filter(d => d[1] === r)).map((ds, k) => ds.length > 0 && h("p", { class: `drops r${2 - k}` },
         h("span", { class: "rar" }, RARITY[2 - k]), ...ds.map(([ix]) => h("span", { class: "relic", title: DATA.relics[ix].en }, DATA.relics[ix].zh)))))),
-    h("p", { class: "small muted" }, "含已入庫的遺物。"));
+    relic ? h("p", { class: "small muted" }, "含已入庫的遺物。") : h("p", { class: "small muted" }, "來源見「取得」。"));
   return pop;
 }
 // 要兩份的部件給兩個勾選框，勾一個 +1、取消一個 −1；前 have 個顯示為已勾

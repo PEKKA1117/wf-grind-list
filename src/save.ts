@@ -6,7 +6,7 @@ export interface Marks {
   ranks: Record<string, number>;   // 集團段位、內蘊等級
   fed: string[];                   // 已餵給 Helminth
   skip: string[];                  // 不打算刷，不算進總數；key 前面帶分類
-  parts: Record<string, number>;   // 已經有幾份 Prime 部件／藍圖（uniqueName）；舊匯出檔沒有這欄或是陣列（每個算 1 份）
+  parts: Record<string, number>;   // 已經有幾份部件／藍圖（uniqueName；Prime 與照配方列的都在這）；舊匯出檔沒有這欄或是陣列（每個算 1 份）
 }
 export interface Known {
   done: ReadonlySet<string>; levels: ReadonlyMap<string, number>; nodes: ReadonlySet<string>; ranks: ReadonlyMap<string, number>; fed: ReadonlySet<string>; skip: ReadonlySet<string>; parts: ReadonlyMap<string, number>;

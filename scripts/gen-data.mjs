@@ -109,6 +109,26 @@ for (const r of relicsEx.e) {
     }
   }
 }
+// 不經遺物的裝備（多為非 Prime：戰甲、Vandal／Wraith、Archwing 等）：照製作配方列出部件，沒有遺物來源。
+// 配方材料路徑在 /Lotus/Types/Recipes/ 下的才是部件；資源、Forma、整把武器（Akbolto 要兩把 Bolto）不算。
+// 同一裝備有兩份配方時取有部件的那份（Brakk、Detron、Sheev 另有一份活動遺留、實際拿不到的純資源配方）。
+// 少數部件兩件裝備共用（Volt 頭也是 Chroma 的材料），存檔 key 相同，勾一邊兩邊都算有
+const isPart = p => p.startsWith("/Lotus/Types/Recipes/");
+const recipesOf = new Map();
+for (const r of recipes) if (ITEM.has(r.resultType)) recipesOf.set(r.resultType, [...(recipesOf.get(r.resultType) ?? []), r]);
+for (const it of items) {
+  const r = parts.has(it.id) ? undefined : recipesOf.get(it.id)?.find(r => r.ingredients?.some(g => isPart(g.ItemType)));
+  if (!r) continue;
+  const m = new Map([[r.uniqueName, { id: r.uniqueName, en: "Blueprint", zh: "藍圖", ...(wfm.has(r.uniqueName) ? { wfm: wfm.get(r.uniqueName) } : {}), drops: [] }]]);
+  for (const g of r.ingredients) {
+    if (!isPart(g.ItemType)) continue;
+    const prev = m.get(g.ItemType), need = (prev?.need ?? (prev ? 1 : 0)) + (g.ItemCount ?? 1);
+    m.set(g.ItemType, { id: g.ItemType, en: shortName(clean(resEn.get(g.ItemType) ?? g.ItemType.split("/").pop()), it.en),
+      zh: shortName(clean(resources.zh.get(g.ItemType)?.name ?? resEn.get(g.ItemType) ?? g.ItemType.split("/").pop()), it.zh),
+      ...(need > 1 ? { need } : {}), ...(wfm.has(g.ItemType) ? { wfm: wfm.get(g.ItemType) } : {}), drops: [] });
+  }
+  parts.set(it.id, m);
+}
 // 藍圖排最前，其餘依英文名；同一部件的遺物依稀有度高到低、再依名稱
 const TIER = ["Lith", "Meso", "Neo", "Axi"];
 const relicOrder = ix => { const [t, c] = relics[ix].en.split(" "); return [TIER.indexOf(t) < 0 ? 9 : TIER.indexOf(t), c]; };
@@ -174,5 +194,5 @@ items.sort(byEn); helminth.sort(byEn);
 nodes.sort((a, b) => a.order - b.order || a.sysEn.localeCompare(b.sysEn) || Number(a.junction) - Number(b.junction) || byEn(a, b));
 const date = new Date().toISOString().slice(0, 10);
 await writeFile(new URL("../src/data.json", import.meta.url), JSON.stringify({ date, items, relics, nodes, synd, skills, helminth }));
-console.log({ date, items: items.length, nodes: nodes.length, xp: nodes.reduce((a, n) => a + n.xp, 0), synd: synd.length, skills: skills.length, helminth: helminth.length, relics: relics.length, withRelics: items.filter(i => i.parts).length, tradable: items.filter(i => i.wfm).length });
+console.log({ date, items: items.length, nodes: nodes.length, xp: nodes.reduce((a, n) => a + n.xp, 0), synd: synd.length, skills: skills.length, helminth: helminth.length, relics: relics.length, withRelics: items.filter(i => i.parts?.some(p => p.drops.length)).length, withParts: items.filter(i => i.parts).length, tradable: items.filter(i => i.wfm).length });
 console.log("未翻譯的任務類型:", [...new Set(nodes.map(n => n.mission))].filter(x => /^[A-Za-z]/.test(x)).join(", "));

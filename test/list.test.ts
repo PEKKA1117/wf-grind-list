@@ -56,6 +56,18 @@ test("資料：40 級裝備 54 件；可吞戰甲＝所有非 Prime／Umbra 戰�
   const want = D.items.filter((i: { cat: string; en: string }) => i.cat === "frame" && !/ (Prime|Umbra)$/.test(i.en)).map((i: { id: string }) => i.id).sort();
   assert.deepEqual(D.helminth.map((h: { id: string }) => h.id).sort(), want);
 });
+test("資料：非 Prime 照配方列部件（藍圖在最前、不含資源）；兩份配方取有部件的", () => {
+  type P = { id: string; zh: string; need?: number; drops: unknown[] };
+  const parts = (en: string): P[] => D.items.find((i: { en: string }) => i.en === en).parts;
+  for (const en of ["Ash", "Dera Vandal", "Brakk", "Detron", "Sheev"]) {
+    const ps = parts(en);
+    assert.equal(ps[0].zh, "藍圖", en); assert.ok(ps.length >= 3, en);
+    assert.ok(ps.every(p => p.drops.length === 0 && p.id.startsWith("/Lotus/Types/Recipes/")), en);
+  }
+  assert.deepEqual(parts("Dual Decurion").slice(1).map(p => p.need), [2, 2]);
+  assert.ok(parts("Chroma").some(p => p.id.endsWith("/VOLTHelmetComponent")));
+  assert.ok(parts("Ash Prime").some(p => p.drops.length > 0));   // Prime 照舊用遺物
+});
 test("40 級裝備：+／− 跳到下一階（0、30、32…40），奇數等級對齊", () => {
   assert.equal(stepGap(0, 1), 30); assert.equal(stepGap(30, 1), 32); assert.equal(stepGap(38, 1), 40); assert.equal(stepGap(40, 1), 40);
   assert.equal(stepGap(33, 1), 34); assert.equal(stepGap(12, 1), 30);
