@@ -15,8 +15,9 @@ const clean = s => s.replace(/<[^>]+>\s*/g, "").replace(/\s+/g, " ").trim();
 
 // ---------- DE Public Export ----------
 const index = async lang => {
-  // origin.warframe.com 擋 GitHub Actions 的機房 IP（403）；content 是 Akamai 鏡像，內容相同且 no-cache
-  const r = await fetch(`https://content.warframe.com/PublicExport/index_${lang}.txt.lzma`, { headers: { "User-Agent": "wf-grind-list-data/1" } });
+  // origin.warframe.com 擋 GitHub Actions 的機房 IP（403）；content 是 Akamai 鏡像。
+  // 鏡像雖回 no-cache，裸網址實際會給好幾週前的舊索引；加 query string 才會回源拿最新版
+  const r = await fetch(`https://content.warframe.com/PublicExport/index_${lang}.txt.lzma?t=${Date.now()}`, { headers: { "User-Agent": "wf-grind-list-data/1" } });
   if (!r.ok) throw new Error(`index ${r.status}`);
   let out;
   // 檔尾不標準，xz 解完會回非零；內容完整，取 stdout 即可
