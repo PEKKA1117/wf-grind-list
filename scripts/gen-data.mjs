@@ -59,8 +59,8 @@ for (const kind of ["Warframes", "Weapons", "Sentinels"]) {
   for (const x of e) {
     const id = x.uniqueName, m = kind === "Weapons" ? modular(id) : undefined;
     if (m === null || have.has(id)) continue;
-    // Venari 跟著 Khora，但獨立給段位經驗
-    const c = m ?? (id.includes("/Khora/Kavat/") ? ["companion", 200] : CAT[x.productCategory]);
+    // SpecialItems（技能武器、Orion、Khora 的 Venari、Brysko 的 Laika 等）跟著戰甲升級，不另給段位經驗，不收
+    const c = m ?? CAT[x.productCategory];
     if (!c || (!m && x.productCategory === "Pistols" && x.slot !== 0)) continue;
     const n = { en: clean(x.name), zh: clean(zh.get(id)?.name ?? x.name) };
     have.add(id);
