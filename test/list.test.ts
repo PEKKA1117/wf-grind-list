@@ -100,5 +100,10 @@ test("已拿段位經驗：滿級、半途、節點一般／鋼韌、內蘊；�
   assert.equal(earnedXp(d, emptyMarks()), 0);
   const all = { done: D.items.map((i: { id: string }) => i.id), levels: {}, nodes: Object.fromEntries(D.nodes.map((n: { id: string }) => [n.id, 2])),
     ranks: Object.fromEntries(D.skills.map((s: { id: string; max: number }) => [s.id, s.max])) };
-  assert.equal(earnedXp(D, all), 3_225_138);
+  // 從資料直接加總（資料每次改版都會變，不寫死數字）：裝備滿級 + 節點鋼韌（×2）+ 內蘊滿級
+  const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
+  const total = sum(D.items, (i: { max: number; pts: number }) => i.max * i.pts) + sum(D.nodes, (n: { xp: number }) => n.xp * 2)
+    + sum(D.skills, (s: { max: number }) => s.max * 1500);
+  assert.ok(total > 3_000_000, "全清單應超過 300 萬");
+  assert.equal(earnedXp(D, all), total);
 });
