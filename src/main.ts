@@ -22,7 +22,7 @@ const CATS: [Cat, string][] = [["frame", "戰甲"], ["primary", "主要武器"],
   ["archgun", "Archwing 槍械"], ["archmelee", "Archwing 近戰"], ["mech", "亡骸機甲"], ["plexus", "銳捷號配設"]];
 const TABS: [Tab, string][] = [["gear", "裝備"], ["nodes", "星圖"], ["synd", "集團"], ["skills", "內蘊"], ["helminth", "Helminth"]];
 const NOTES: Record<Tab, string> = {
-  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件；右邊可以只看或不看 Prime。放進鑄造廠的勾「鑄造中」，練了或勾滿就自動取消；「鑄造中」「練等中」可以只看那些。",
+  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件；右邊可以只看或不看 Prime。放進鑄造廠的勾「鑄造中」，練了或勾滿就自動取消；「未取得」「鑄造中」「練等中」可以只看那些，未取得是沒滿、沒在鑄造也還沒練的。",
   nodes: "點「一般」「鋼韌」標記通過。+N 是首通還能拿的段位經驗，一般與鋼韌之道各給一次；銳捷號兩邊都沒有。",
   synd: "用 −／+ 調到目前段位。六大集團互相敵對，不打算刷的按「略過」。",
   skills: "用 −／+ 調到目前等級，每級 1,500 段位經驗。",
@@ -42,8 +42,8 @@ const KNOWN: Known = {
     ...DATA.skills.map(x => `skills:${x.id}`), ...DATA.helminth.map(x => `helminth:${x.id}`)]),
 };
 type PrimeView = "all" | "only" | "hide";
-// 裝備的進度篩選：鑄造中 = 勾了鑄造中；練等中 = 有等級但還沒滿（匯入 profile 或 40 級的 −／+ 才有等級）
-type Stage = "all" | "forge" | "grind";
+// 裝備的進度篩選：未取得 = 沒滿、沒在鑄造、也沒等級；鑄造中 = 勾了鑄造中；練等中 = 有等級但還沒滿（匯入 profile 或 40 級的 −／+ 才有等級）
+type Stage = "all" | "new" | "forge" | "grind";
 interface Ui { tab: Tab; onlyLeft: boolean; steel: boolean; xpOnly: boolean; prime: PrimeView; stage: Stage }
 let marks: Marks = { ...emptyMarks(), skip: [...FOUNDERS] };
 const ui: Ui = { tab: "gear", onlyLeft: true, steel: true, xpOnly: false, prime: "all", stage: "all" };
@@ -56,7 +56,7 @@ try {
     if (TABS.some(([t]) => t === u.tab)) ui.tab = u.tab as Tab;
     ui.onlyLeft = u.onlyLeft !== false; ui.steel = u.steel !== false; ui.xpOnly = u.xpOnly === true;
     if (u.prime === "only" || u.prime === "hide") ui.prime = u.prime;
-    if (u.stage === "forge" || u.stage === "grind") ui.stage = u.stage;
+    if (u.stage === "new" || u.stage === "forge" || u.stage === "grind") ui.stage = u.stage;
   }
 } catch { /* 壞掉或被擋就從空的開始 */ }
 let undo: Marks | null = null;   // 批次勾選或匯入前的狀態；之後再動手改就失效
@@ -87,7 +87,9 @@ const box = (act: string, id: string, on: boolean, label: string): HTMLElement =
 const tag = (text: string): HTMLElement => h("span", { class: "tag" }, text);
 const forging = (id: string): boolean => marks.forge.includes(id);
 const grinding = (id: string): boolean => (marks.levels[id] ?? 0) > 0;
-const stageOk = (id: string): boolean => ui.stage === "all" || (ui.stage === "forge" ? forging(id) : grinding(id));
+const STAGE: Record<Exclude<Stage, "all">, (id: string) => boolean> = {
+  new: id => !marks.done.includes(id) && !forging(id) && !grinding(id), forge: forging, grind: grinding };
+const stageOk = (id: string): boolean => ui.stage === "all" || STAGE[ui.stage](id);
 const pill = (id: string, which: "normal" | "sp", on: boolean, name: string): HTMLElement =>
   h("button", { type: "button", class: "pill", "data-node": id, "data-which": which, "aria-pressed": String(on), "aria-label": `${name} ${which === "sp" ? "鋼韌之道" : "一般"}` }, which === "sp" ? "鋼韌" : "一般");
 const bulkBtn = (kind: string, group: string, text: string): HTMLElement => h("button", { type: "button", class: "link", "data-bulk": kind, "data-group": group }, text);
@@ -286,7 +288,7 @@ function render(): void {
   for (const b of $("stage-wrap").querySelectorAll<HTMLElement>("[data-stage]")) {
     const st = b.dataset.stage as Stage, n = b.querySelector(".n");
     b.setAttribute("aria-pressed", String(st === ui.stage));
-    if (n) n.textContent = ` ${gearIds.filter(st === "forge" ? forging : grinding).length}`;   // 「全部」沒有數字
+    if (n && st !== "all") n.textContent = ` ${gearIds.filter(STAGE[st]).length}`;   // 「全部」沒有數字
   }
   for (const b of $("prime-wrap").querySelectorAll<HTMLElement>("[data-prime]")) b.setAttribute("aria-pressed", String(b.dataset.prime === ui.prime));
   $("note").textContent = NOTES[ui.tab];
@@ -294,7 +296,7 @@ function render(): void {
   $("undo").hidden = !undo;
 
   const list: HTMLElement[] = [], gs = groups();
-  const empty = q ? "沒有符合的項目。" : ui.tab === "gear" && ui.stage === "forge" ? "沒有勾鑄造中的裝備。" : ui.tab === "gear" && ui.stage === "grind" ? "沒有練到一半的裝備。" : "這裡都刷完了。";
+  const empty = q ? "沒有符合的項目。" : ui.tab === "gear" && ui.stage === "new" ? "沒有未取得的裝備。" : ui.tab === "gear" && ui.stage === "forge" ? "沒有勾鑄造中的裝備。" : ui.tab === "gear" && ui.stage === "grind" ? "沒有練到一半的裝備。" : "這裡都刷完了。";
   if (!gs.some(g => g.rows.length)) list.push(h("p", { class: "empty" }, empty));
   for (const g of gs) list.push(h("section", {},
     h("div", { class: "g-head" }, h("h2", {}, g.title), h("span", { class: "bulk" }, ...g.bulk), h("span", { class: "num muted small" }, `剩 ${g.left} / ${g.total}`)),
