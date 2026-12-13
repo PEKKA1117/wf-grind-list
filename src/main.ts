@@ -22,7 +22,7 @@ const CATS: [Cat, string][] = [["frame", "戰甲"], ["primary", "主要武器"],
   ["archgun", "Archwing 槍械"], ["archmelee", "Archwing 近戰"], ["mech", "亡骸機甲"], ["plexus", "銳捷號配設"]];
 const TABS: [Tab, string][] = [["gear", "裝備"], ["nodes", "星圖"], ["synd", "集團"], ["skills", "內蘊"], ["helminth", "Helminth"]];
 const NOTES: Record<Tab, string> = {
-  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件；右邊可以只看或不看 Prime。",
+  gear: "練到滿級就勾，匯入 profile 的話會帶入目前等級，練過的排前面。+N 是練滿能拿的段位經驗，40 級裝備的 31–40 級也算，用 −／+ 跳到下一階（30、32…40，每次 Forma 加 2）。創始人限定的三件預設略過。Prime 裝備指到名稱或按「遺物」可看遺物來源、勾已有的部件；右邊可以只看或不看 Prime。放進鑄造廠的勾「鑄造中」，練了或勾滿就自動取消；「鑄造中」「練等中」可以只看那些。",
   nodes: "點「一般」「鋼韌」標記通過。+N 是首通還能拿的段位經驗，一般與鋼韌之道各給一次；銳捷號兩邊都沒有。",
   synd: "用 −／+ 調到目前段位。六大集團互相敵對，不打算刷的按「略過」。",
   skills: "用 −／+ 調到目前等級，每級 1,500 段位經驗。",
@@ -42,9 +42,11 @@ const KNOWN: Known = {
     ...DATA.skills.map(x => `skills:${x.id}`), ...DATA.helminth.map(x => `helminth:${x.id}`)]),
 };
 type PrimeView = "all" | "only" | "hide";
-interface Ui { tab: Tab; onlyLeft: boolean; steel: boolean; xpOnly: boolean; prime: PrimeView }
+// 裝備的進度篩選：鑄造中 = 勾了鑄造中；練等中 = 有等級但還沒滿（匯入 profile 或 40 級的 −／+ 才有等級）
+type Stage = "all" | "forge" | "grind";
+interface Ui { tab: Tab; onlyLeft: boolean; steel: boolean; xpOnly: boolean; prime: PrimeView; stage: Stage }
 let marks: Marks = { ...emptyMarks(), skip: [...FOUNDERS] };
-const ui: Ui = { tab: "gear", onlyLeft: true, steel: true, xpOnly: false, prime: "all" };
+const ui: Ui = { tab: "gear", onlyLeft: true, steel: true, xpOnly: false, prime: "all", stage: "all" };
 try {
   const raw = localStorage.getItem(KEY);
   if (raw) {
@@ -54,6 +56,7 @@ try {
     if (TABS.some(([t]) => t === u.tab)) ui.tab = u.tab as Tab;
     ui.onlyLeft = u.onlyLeft !== false; ui.steel = u.steel !== false; ui.xpOnly = u.xpOnly === true;
     if (u.prime === "only" || u.prime === "hide") ui.prime = u.prime;
+    if (u.stage === "forge" || u.stage === "grind") ui.stage = u.stage;
   }
 } catch { /* 壞掉或被擋就從空的開始 */ }
 let undo: Marks | null = null;   // 批次勾選或匯入前的狀態；之後再動手改就失效
@@ -82,6 +85,9 @@ const box = (act: string, id: string, on: boolean, label: string): HTMLElement =
   return b;
 };
 const tag = (text: string): HTMLElement => h("span", { class: "tag" }, text);
+const forging = (id: string): boolean => marks.forge.includes(id);
+const grinding = (id: string): boolean => (marks.levels[id] ?? 0) > 0;
+const stageOk = (id: string): boolean => ui.stage === "all" || (ui.stage === "forge" ? forging(id) : grinding(id));
 const pill = (id: string, which: "normal" | "sp", on: boolean, name: string): HTMLElement =>
   h("button", { type: "button", class: "pill", "data-node": id, "data-which": which, "aria-pressed": String(on), "aria-label": `${name} ${which === "sp" ? "鋼韌之道" : "一般"}` }, which === "sp" ? "鋼韌" : "一般");
 const bulkBtn = (kind: string, group: string, text: string): HTMLElement => h("button", { type: "button", class: "link", "data-bulk": kind, "data-group": group }, text);
@@ -121,7 +127,9 @@ function row(tab: Tab, id: string): Row {
     const i = ITEM.get(id)!, lv = marks.levels[id] ?? 0, forty = i.max === 40, need = i.parts?.reduce((a, p) => a + (p.need ?? 1), 0) ?? 0, got = i.parts?.reduce((a, p) => a + (marks.parts[p.id] ?? 0), 0) ?? 0;
     return { key, id, zh: i.zh, en: i.en, done, lead: box("done", id, done, i.zh),
       meta: [i.mr > 0 && tag(`段位 ${i.mr}`), !forty && lv > 0 && h("span", { class: "tag on" }, `${lv}/${i.max}`),
-        !done && got > 0 && h("span", { class: "tag on" }, got === need ? "部件齊了" : `部件 ${got}/${need}`)],
+        !done && got > 0 && h("span", { class: "tag on" }, got === need ? "部件齊了" : `部件 ${got}/${need}`),
+        // 已有等級代表領出來了，不再給鑄造中
+        !done && lv === 0 && h("label", { class: forging(id) ? "tag forge on" : "tag forge" }, box("forge", id, forging(id), `${i.zh} 鑄造中`), "鑄造中")],
       rank: forty ? [done ? 40 : lv, 40] : undefined, right: done ? "已滿" : `+${fmt(itemXp(i, lv))}`, wiki: i.en, wfm: i.wfm, pop: popKind(i) };
   }
   if (tab === "nodes") {
@@ -145,11 +153,14 @@ function groups(): Group[] {
   for (const [g, title] of groupIds(tab)) {
     if (chip && chip !== g) continue;
     const ids = members(tab, g), all = ids.map(id => row(tab, id));
-    if (tab === "gear") all.sort((a, b) => Number(!!marks.levels[b.id]) - Number(!!marks.levels[a.id]));   // 穩定排序，其餘維持字母序
-    const rows = all.filter(r => (!ui.onlyLeft || !r.done) && (!q || `${r.zh} ${r.en}`.toLowerCase().includes(q)));
+    // 練等中排最前、鑄造中其次；穩定排序，其餘維持字母序
+    const rank = (id: string): number => (grinding(id) ? 2 : forging(id) ? 1 : 0);
+    if (tab === "gear") all.sort((a, b) => rank(b.id) - rank(a.id));
+    const staged = tab === "gear" && ui.stage !== "all";
+    const rows = all.filter(r => (!ui.onlyLeft || !r.done) && (!staged || stageOk(r.id)) && (!q || `${r.zh} ${r.en}`.toLowerCase().includes(q)));
     const bulks: HTMLElement[] = [];
-    // 搜尋時不給批次，免得動到沒顯示的項目
-    if (!q && ids.length) {
+    // 搜尋或只看鑄造中／練等中時不給批次，免得動到沒顯示的項目
+    if (!q && !staged && ids.length) {
       if (tab === "gear") bulks.push(bulkBtn("gear", g, ids.every(id => marks.done.includes(id)) ? "全部取消" : "整類全滿"));
       if (tab === "nodes") {
         bulks.push(bulkBtn("normal", g, ids.every(id => marks.nodes[id]) ? "一般全部取消" : "一般全通"));
@@ -269,14 +280,22 @@ function render(): void {
   $<HTMLInputElement>("steel").checked = ui.steel;
   $<HTMLInputElement>("xp-only").checked = ui.xpOnly;
   $("steel-wrap").hidden = $("xp-wrap").hidden = ui.tab !== "nodes";
-  $("prime-wrap").hidden = ui.tab !== "gear";
+  $("prime-wrap").hidden = $("stage-wrap").hidden = ui.tab !== "gear";
+  // 按鈕上的數字照 Prime 篩選與略過算，跟清單一致
+  const gearIds = ui.tab === "gear" ? CATS.flatMap(([g]) => members("gear", g)) : [];
+  for (const b of $("stage-wrap").querySelectorAll<HTMLElement>("[data-stage]")) {
+    const st = b.dataset.stage as Stage, n = b.querySelector(".n");
+    b.setAttribute("aria-pressed", String(st === ui.stage));
+    if (n) n.textContent = ` ${gearIds.filter(st === "forge" ? forging : grinding).length}`;   // 「全部」沒有數字
+  }
   for (const b of $("prime-wrap").querySelectorAll<HTMLElement>("[data-prime]")) b.setAttribute("aria-pressed", String(b.dataset.prime === ui.prime));
   $("note").textContent = NOTES[ui.tab];
   $("mr").replaceChildren(...mrSummary());
   $("undo").hidden = !undo;
 
   const list: HTMLElement[] = [], gs = groups();
-  if (!gs.some(g => g.rows.length)) list.push(h("p", { class: "empty" }, q ? "沒有符合的項目。" : "這裡都刷完了。"));
+  const empty = q ? "沒有符合的項目。" : ui.tab === "gear" && ui.stage === "forge" ? "沒有勾鑄造中的裝備。" : ui.tab === "gear" && ui.stage === "grind" ? "沒有練到一半的裝備。" : "這裡都刷完了。";
+  if (!gs.some(g => g.rows.length)) list.push(h("p", { class: "empty" }, empty));
   for (const g of gs) list.push(h("section", {},
     h("div", { class: "g-head" }, h("h2", {}, g.title), h("span", { class: "bulk" }, ...g.bulk), h("span", { class: "num muted small" }, `剩 ${g.left} / ${g.total}`)),
     h("ul", { class: "rows" }, ...g.rows.map(rowEl))));
@@ -301,6 +320,7 @@ function runBulk(kind: string, group: string): void {
     bulk(`${title}：${all ? "已全部取消" : "已全部標為練滿"}。`, () => {
       marks.done = all ? marks.done.filter(x => !ids.includes(x)) : [...new Set([...marks.done, ...ids])];
       for (const id of ids) delete marks.levels[id];
+      if (!all) marks.forge = marks.forge.filter(x => !ids.includes(x));
     });
   } else if (kind === "fed") {
     const all = ids.every(id => marks.fed.includes(id));
@@ -343,6 +363,7 @@ document.addEventListener("click", e => {
   else if (d.themeSet) setTheme(d.themeSet as Theme);
   else if (d.tab) { ui.tab = d.tab as Tab; chip = ""; persist(); render(); }
   else if (d.chip !== undefined) { chip = d.chip; render(); }
+  else if (d.stage) { ui.stage = d.stage as Stage; persist(); render(); }
   else if (d.prime) { ui.prime = d.prime as PrimeView; if (chip && !gearIn(chip).length) chip = ""; persist(); render(); }
   else if (d.bulk) runBulk(d.bulk, d.group!);
   else if (d.node) edit(() => { const m = toggleNode(marks.nodes[d.node!], d.which as "normal" | "sp"); if (m === undefined) delete marks.nodes[d.node!]; else marks.nodes[d.node!] = m; });
@@ -354,6 +375,7 @@ document.addEventListener("click", e => {
     const id = d.id!, v = stepGap(marks.done.includes(id) ? 40 : marks.levels[id] ?? 0, Number(d.gap));
     marks.done = marks.done.filter(x => x !== id); delete marks.levels[id];
     if (v >= 40) marks.done.push(id); else if (v > 0) marks.levels[id] = v;
+    if (v > 0) marks.forge = marks.forge.filter(x => x !== id);
   });
   else if (d.skip) edit(() => { marks.skip.push(d.skip!); });
   else if (d.unskip) edit(() => { marks.skip = marks.skip.filter(x => x !== d.unskip); });
@@ -361,7 +383,8 @@ document.addEventListener("click", e => {
 $("list").addEventListener("change", e => {
   const { act, id } = (e.target as HTMLElement).dataset;
   if (!id) return;
-  if (act === "done") edit(() => { marks.done = toggle(marks.done, id); delete marks.levels[id]; });
+  if (act === "done") edit(() => { marks.done = toggle(marks.done, id); delete marks.levels[id]; marks.forge = marks.forge.filter(x => x !== id); });
+  if (act === "forge") edit(() => { marks.forge = toggle(marks.forge, id); });
   if (act === "fed") edit(() => { marks.fed = toggle(marks.fed, id); });
   if (act === "part") { const v = (marks.parts[id] ?? 0) + ((e.target as HTMLInputElement).checked ? 1 : -1);
     edit(() => { if (v > 0) marks.parts[id] = v; else delete marks.parts[id]; }); }
@@ -385,7 +408,7 @@ $("export").addEventListener("click", () => {
 function importText(text: string): void {
   try {
     const r = readImport(text, KNOWN, DATA.items, copy()), m = r.marks;
-    const head = r.kind === "profile" ? "已匯入 DE 的 profile，Helminth 與略過不變" : "已匯入";
+    const head = r.kind === "profile" ? "已匯入 DE 的 profile，Helminth、略過與鑄造中不變" : "已匯入";
     const counts = `裝備 ${m.done.length} 件已滿、${Object.keys(m.levels).length} 件練到一半、節點 ${Object.keys(m.nodes).length}、Helminth ${m.fed.length}、略過 ${m.skip.length}`;
     bulk(`${head}：${counts}。${r.hadProgress ? "" : "檔案裡沒有進度，保留目前的。"}${r.dropped ? `另有 ${r.dropped} 筆不認得，已忽略。` : ""}`, () => { marks = m; });
     $<HTMLTextAreaElement>("paste").value = "";
