@@ -105,5 +105,6 @@ textarea { width: 100%; font-family: var(--m); font-size: 13px; resize: vertical
 .part-name .check { gap: 6px; cursor: default; } .need { font-size: 13px; color: var(--accent); font-weight: 600; } .part-name input[type=checkbox] { width: 15px; height: 15px; }
 .price { font-size: 13px; color: var(--ink2); white-space: nowrap; } .mk { display: inline-flex; gap: 6px; align-items: baseline; }
 .relic { white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* 鑄造中：放在名稱後面的小勾選框，勾了用強調色 */
-.tag.forge { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; } .tag.forge input[type=checkbox] { width: 13px; height: 13px; }
+/* 鑄造中：放在名稱後面的小勾選框，勾了用強調色。
+   勾選框沒有文字，基線是下緣；讓文字決定基線、勾選框置中，才會跟「段位 N」等標籤對齊 */
+.tag.forge { display: inline-flex; gap: 4px; align-items: baseline; cursor: pointer; } .tag.forge input[type=checkbox] { width: 13px; height: 13px; align-self: center; }
